@@ -247,7 +247,7 @@ impl WorldHandle {
     pub async fn get_connection_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetConnectionCount { respond_to: tx });
-        timeout(Duration::from_secs(1), rx)
+        timeout(Duration::from_secs(5), rx)
             .await
             .map_err(|_| "Failed to get connection count. Timeout".to_string())?
             .map_err(|_| "Failed to get connection count. Channel closed".to_string())

@@ -29,6 +29,16 @@ hangup_delay = 10
 # Maximum amount of players allowed to enter the game
 max_players = 200
 
+# IPs allowed to enter a full server, like the original's reserved VIP/DEV
+# account IPs. Localhost is always allowed.
+reserved_ips = []
+
+# Flood rates sent in the welcome reply (the original's adminlevel1..4)
+spy_and_light_guide_flood_rate = 10
+guardian_flood_rate = 10
+game_master_flood_rate = 10
+high_game_master_flood_rate = 10
+
 # Maximum length of a packet from a client, in bytes, its 2-byte length header
 # included (the original server's limit is 300). Longer packets close the
 # connection. 0 for no limit.
@@ -270,7 +280,7 @@ cleanup_oldest = false
 
 [character]
 
-min_name_length = 3
+min_name_length = 4
 
 # Should be between 12 and 14
 max_name_length = 12

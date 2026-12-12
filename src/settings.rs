@@ -12,6 +12,16 @@ pub struct Server {
     pub max_connections: i32,
     #[serde(default = "default_server_max_players")]
     pub max_players: i32,
+    #[serde(default = "default_server_reserved_ips")]
+    pub reserved_ips: Vec<String>,
+    #[serde(default = "default_server_spy_and_light_guide_flood_rate")]
+    pub spy_and_light_guide_flood_rate: i32,
+    #[serde(default = "default_server_guardian_flood_rate")]
+    pub guardian_flood_rate: i32,
+    #[serde(default = "default_server_game_master_flood_rate")]
+    pub game_master_flood_rate: i32,
+    #[serde(default = "default_server_high_game_master_flood_rate")]
+    pub high_game_master_flood_rate: i32,
     #[serde(default = "default_server_max_packet_length")]
     pub max_packet_length: usize,
     #[serde(default = "default_server_max_connections_per_ip")]
@@ -56,6 +66,21 @@ fn default_server_max_connections() -> i32 {
 }
 fn default_server_max_players() -> i32 {
     200
+}
+fn default_server_reserved_ips() -> Vec<String> {
+    Vec::new()
+}
+fn default_server_spy_and_light_guide_flood_rate() -> i32 {
+    10
+}
+fn default_server_guardian_flood_rate() -> i32 {
+    10
+}
+fn default_server_game_master_flood_rate() -> i32 {
+    10
+}
+fn default_server_high_game_master_flood_rate() -> i32 {
+    10
 }
 fn default_server_max_packet_length() -> usize {
     300
@@ -108,6 +133,11 @@ impl Default for Server {
             websocket_port: default_server_websocket_port(),
             max_connections: default_server_max_connections(),
             max_players: default_server_max_players(),
+            reserved_ips: default_server_reserved_ips(),
+            spy_and_light_guide_flood_rate: default_server_spy_and_light_guide_flood_rate(),
+            guardian_flood_rate: default_server_guardian_flood_rate(),
+            game_master_flood_rate: default_server_game_master_flood_rate(),
+            high_game_master_flood_rate: default_server_high_game_master_flood_rate(),
             max_packet_length: default_server_max_packet_length(),
             max_connections_per_ip: default_server_max_connections_per_ip(),
             ip_reconnect_limit: default_server_ip_reconnect_limit(),
@@ -245,7 +275,7 @@ pub struct Character {
 }
 
 fn default_character_min_name_length() -> usize {
-    3
+    4
 }
 fn default_character_max_name_length() -> usize {
     12

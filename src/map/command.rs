@@ -177,6 +177,10 @@ pub enum Command {
     GetRidAndSize {
         respond_to: oneshot::Sender<([i32; 2], i32)>,
     },
+    CountOpenNeighbors {
+        coords: Coords,
+        respond_to: oneshot::Sender<i32>,
+    },
     GetPlayerCount {
         respond_to: oneshot::Sender<usize>,
         filter: fn(&Character) -> bool,
@@ -605,6 +609,7 @@ impl Command {
             Command::GetNpcIdForIndex { .. } => "GetNpcIdForIndex",
             Command::GetRelogCoords { .. } => "GetRelogCoords",
             Command::GetRidAndSize { .. } => "GetRidAndSize",
+            Command::CountOpenNeighbors { .. } => "CountOpenNeighbors",
             Command::GetPlayerCount { .. } => "GetPlayerCount",
             Command::AwardExperience { .. } => "AwardExperience",
             Command::GiveItem { .. } => "GiveItem",

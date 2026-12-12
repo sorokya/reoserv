@@ -10,6 +10,12 @@ pub fn is_exempt(ip: &str) -> bool {
     matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
 }
 
+/// IPs that bypass a full server, like the original's reserved VIP/DEV account
+/// IPs (`Logins::IsReservedIp`). Localhost is always reserved.
+pub fn is_reserved_ip(ip: &str, reserved_ips: &[String]) -> bool {
+    is_exempt(ip) || reserved_ips.iter().any(|reserved| reserved == ip)
+}
+
 /// Whether a new connection from `ip` that last connected at `last_connect`
 /// must wait. `limit_seconds == 0` disables the throttle and exempt IPs are
 /// never throttled. This mirrors the original's 12-second block: the connection
@@ -251,5 +257,14 @@ mod tests {
 
         log.prune_expired(now + Duration::seconds(31), 5);
         assert!(log.get_last_connect("1.2.3.4").is_none());
+    }
+
+    #[test]
+    fn reserved_ips_include_localhost_and_the_configured_list() {
+        let reserved = vec!["10.0.0.5".to_string()];
+
+        assert!(is_reserved_ip("127.0.0.1", &reserved));
+        assert!(is_reserved_ip("10.0.0.5", &reserved));
+        assert!(!is_reserved_ip("10.0.0.6", &reserved));
     }
 }

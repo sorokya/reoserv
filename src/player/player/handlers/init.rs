@@ -33,7 +33,9 @@ impl Player {
             }
         };
 
-        if let Some(duration) = self.get_ban_duration().await {
+        self.hdid = Some(request.hdid.clone());
+
+        if let Some(duration) = self.get_ban_duration(&request.hdid).await {
             let _ = self
                 .bus
                 .send(

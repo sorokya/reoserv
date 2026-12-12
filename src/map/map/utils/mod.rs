@@ -1,5 +1,6 @@
 mod attack_npc_replies;
 mod character_index;
+mod count_open_neighbors;
 mod create_chests;
 mod spawn_item_at_feet;
 pub use create_chests::create_chests;

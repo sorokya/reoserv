@@ -426,8 +426,8 @@ impl Map {
             4 => SETTINGS.load().npcs.speed_4,
             5 => SETTINGS.load().npcs.speed_5,
             6 => SETTINGS.load().npcs.speed_6,
-            7 => 0,
-            _ => unreachable!("Invalid act rate {} for NPC {}", spawn_type, npc_id),
+            // The original treats every spawn type of 7 or above like type 7
+            _ => 0,
         };
 
         let talk_update = self.act_npc_talk(index, npc_id);

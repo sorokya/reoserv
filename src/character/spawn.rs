@@ -1,48 +1,39 @@
-use eolib::protocol::Coords;
-
-use crate::SETTINGS;
+use eolib::protocol::{Coords, r#pub::server::InnRecord};
 
 use super::Character;
-
-const START_MAP_MAX_LEVEL: i32 = 3;
-
-// The original respawns anyone up to level 3 on the start map.
-pub fn respawns_at_start(level: i32) -> bool {
-    level <= START_MAP_MAX_LEVEL
-}
 
 // The original uses an inn's alternate spawn once the player reaches its level.
 pub fn uses_alternate_spawn(level: i32, alternate_spawn_level: i32) -> bool {
     alternate_spawn_level > 0 && alternate_spawn_level <= level
 }
 
-pub fn select_respawn_location(
+pub fn inn_spawn_location(
     level: i32,
-    start_map: i32,
-    start_coords: Coords,
-    inn_map: i32,
-    inn_coords: Coords,
+    inn: &InnRecord,
+    alternate_spawn_level: i32,
 ) -> (i32, Coords) {
-    if respawns_at_start(level) {
-        (start_map, start_coords)
+    if uses_alternate_spawn(level, alternate_spawn_level) {
+        (
+            inn.alternate_spawn_map,
+            Coords {
+                x: inn.alternate_spawn_x,
+                y: inn.alternate_spawn_y,
+            },
+        )
     } else {
-        (inn_map, inn_coords)
+        (
+            inn.spawn_map,
+            Coords {
+                x: inn.spawn_x,
+                y: inn.spawn_y,
+            },
+        )
     }
 }
 
 impl Character {
     pub fn get_respawn_location(&self) -> (i32, Coords) {
-        let settings = SETTINGS.load();
-        select_respawn_location(
-            self.level,
-            settings.new_character.spawn_map,
-            Coords {
-                x: settings.new_character.spawn_x,
-                y: settings.new_character.spawn_y,
-            },
-            self.get_spawn_map(),
-            self.get_spawn_coords(),
-        )
+        (self.get_spawn_map(), self.get_spawn_coords())
     }
 }
 
@@ -50,22 +41,16 @@ impl Character {
 mod tests {
     use super::*;
 
-    const START: Coords = Coords { x: 6, y: 6 };
-    const INN: Coords = Coords { x: 24, y: 24 };
-
-    #[test]
-    fn levels_up_to_three_respawn_at_start() {
-        for level in 0..=3 {
-            assert_eq!(
-                select_respawn_location(level, 192, START, 4, INN),
-                (192, START)
-            );
+    fn inn() -> InnRecord {
+        InnRecord {
+            spawn_map: 1,
+            spawn_x: 6,
+            spawn_y: 6,
+            alternate_spawn_map: 192,
+            alternate_spawn_x: 24,
+            alternate_spawn_y: 24,
+            ..Default::default()
         }
-    }
-
-    #[test]
-    fn level_four_respawns_at_the_inn() {
-        assert_eq!(select_respawn_location(4, 192, START, 4, INN), (4, INN));
     }
 
     #[test]
@@ -74,5 +59,16 @@ mod tests {
         assert!(uses_alternate_spawn(4, 4));
         assert!(uses_alternate_spawn(5, 4));
         assert!(!uses_alternate_spawn(5, 0));
+    }
+
+    #[test]
+    fn spawn_uses_the_alternate_point_from_the_threshold() {
+        let inn = inn();
+
+        assert_eq!(inn_spawn_location(3, &inn, 4), (1, Coords { x: 6, y: 6 }));
+        assert_eq!(
+            inn_spawn_location(4, &inn, 4),
+            (192, Coords { x: 24, y: 24 })
+        );
     }
 }

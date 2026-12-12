@@ -219,6 +219,8 @@ impl Map {
         let packet = {
             let mut packet = WalkReplyServerPacket::default();
 
+            let send_hidden_players = SETTINGS.load().map.send_hidden_players;
+
             let mut player_ids = Vec::new();
             self.nearby_character_ids(&coords, QUERY_RADIUS, &mut player_ids);
 
@@ -227,7 +229,10 @@ impl Map {
                     continue;
                 };
 
-                if *other_id != player_id && in_view_ring(&coords, &character.coords) {
+                if *other_id != player_id
+                    && in_view_ring(&coords, &character.coords)
+                    && (send_hidden_players || !character.hidden)
+                {
                     packet.player_ids.push(*other_id);
                 }
             }

@@ -9,7 +9,7 @@ use eolib::{
     },
 };
 
-use crate::utils::in_client_range;
+use crate::{map::QUERY_RADIUS, utils::in_client_range};
 
 use super::super::Map;
 
@@ -34,7 +34,21 @@ impl Map {
 
         let buf = writer.to_byte_array();
 
-        for character in self.characters.values() {
+        // Characters can be near several of the effect tiles; collect the
+        // union of nearby cells so each viewer still gets exactly one packet.
+        let mut nearby_ids = Vec::new();
+        let mut candidate_ids = Vec::new();
+        for coord in coords {
+            self.nearby_character_ids(coord, QUERY_RADIUS, &mut nearby_ids);
+            candidate_ids.extend_from_slice(&nearby_ids);
+        }
+        candidate_ids.sort_unstable();
+        candidate_ids.dedup();
+
+        for character in candidate_ids
+            .iter()
+            .filter_map(|id| self.characters.get(id))
+        {
             if coords
                 .iter()
                 .any(|coords| in_client_range(&character.coords, coords))

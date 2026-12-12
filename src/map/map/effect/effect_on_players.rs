@@ -6,7 +6,7 @@ use eolib::{
     },
 };
 
-use crate::utils::in_client_range;
+use crate::{map::QUERY_RADIUS, utils::in_client_range};
 
 use super::super::Map;
 
@@ -31,16 +31,31 @@ impl Map {
 
         let buf = writer.to_byte_array();
 
-        for character in self.characters.values() {
-            if player_ids.iter().any(|id| {
-                let target_character = match self.characters.get(id) {
-                    Some(character) => character,
-                    None => return false,
-                };
+        // Only non-hidden targets make characters eligible to see the effect.
+        let target_coords: Vec<_> = player_ids
+            .iter()
+            .filter_map(|id| self.characters.get(id))
+            .filter(|character| !character.hidden)
+            .map(|character| character.coords)
+            .collect();
 
-                !target_character.hidden
-                    && in_client_range(&character.coords, &target_character.coords)
-            }) {
+        let mut nearby_ids = Vec::new();
+        let mut candidate_ids = Vec::new();
+        for coords in &target_coords {
+            self.nearby_character_ids(coords, QUERY_RADIUS, &mut nearby_ids);
+            candidate_ids.extend_from_slice(&nearby_ids);
+        }
+        candidate_ids.sort_unstable();
+        candidate_ids.dedup();
+
+        for character in candidate_ids
+            .iter()
+            .filter_map(|id| self.characters.get(id))
+        {
+            if target_coords
+                .iter()
+                .any(|coords| in_client_range(&character.coords, coords))
+            {
                 let player = match character.player {
                     Some(ref player) => player,
                     None => continue,

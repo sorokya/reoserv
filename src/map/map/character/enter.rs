@@ -73,7 +73,7 @@ impl Map {
         let player_id = character.player_id.unwrap();
         let profile = PlayerProfile::from_character(&character, self.id);
 
-        self.characters.insert(player_id, character);
+        self.insert_character(player_id, character);
         self.profile_cache.insert(player_id, profile.clone());
         self.world.update_player_profile(player_id, profile);
 

@@ -14,7 +14,7 @@ use eolib::protocol::{
 };
 
 use crate::utils::in_client_range;
-use crate::{NPC_DB, SPELL_DB, character::SpellTarget};
+use crate::{NPC_DB, SPELL_DB, character::SpellTarget, map::QUERY_RADIUS};
 
 use super::super::Map;
 
@@ -178,7 +178,27 @@ impl Map {
             });
         }
 
-        for character in self.characters.values() {
+        // A character only receives this packet if at least one healed party
+        // member is in client range, so the union of cells around those
+        // members is a complete superset of recipients.
+        let healed_coords: Vec<_> = healed_players
+            .iter()
+            .filter_map(|healed| self.characters.get(&healed.player_id))
+            .map(|character| character.coords)
+            .collect();
+        let mut nearby_ids = Vec::new();
+        let mut candidate_ids = Vec::new();
+        for coords in &healed_coords {
+            self.nearby_character_ids(coords, QUERY_RADIUS, &mut nearby_ids);
+            candidate_ids.extend_from_slice(&nearby_ids);
+        }
+        candidate_ids.sort_unstable();
+        candidate_ids.dedup();
+
+        for character in candidate_ids
+            .iter()
+            .filter_map(|id| self.characters.get(id))
+        {
             let player = match character.player.as_ref() {
                 Some(player) => player,
                 None => continue,

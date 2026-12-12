@@ -3,7 +3,7 @@ use eolib::protocol::{
     Coords, Direction, Emote,
     map::Emf,
     net::{
-        Item, ThreeItem,
+        Item, PacketAction, ThreeItem,
         client::{ByteCoords, StatId},
         server::{NearbyInfo, WarpEffect},
     },
@@ -892,10 +892,6 @@ impl MapHandle {
         let _ = self.tx.send(Command::TimedDropProtection);
     }
 
-    pub fn timed_ghost(&self) {
-        let _ = self.tx.send(Command::TimedGhost);
-    }
-
     pub fn timed_auto_pickup(&self) {
         let _ = self.tx.send(Command::TimedAutoPickup);
     }
@@ -971,9 +967,10 @@ impl MapHandle {
         let _ = self.tx.send(Command::ViewQuestProgress { player_id });
     }
 
-    pub fn walk(&self, player_id: i32, direction: Direction, coords: Coords) {
+    pub fn walk(&self, player_id: i32, action: PacketAction, direction: Direction, coords: Coords) {
         let _ = self.tx.send(Command::Walk {
             player_id,
+            action,
             direction,
             coords,
         });

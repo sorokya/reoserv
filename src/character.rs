@@ -10,7 +10,7 @@ use eolib::protocol::{
 use eolib::rng::Rng;
 use eoplus::Arg;
 use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
-use std::cmp;
+use std::{cmp, time::Instant};
 
 use crate::{
     EXP_TABLE, FORMULAS, QUEST_DB, SETTINGS, db::DbHandle, player::PlayerHandle,
@@ -111,7 +111,9 @@ pub struct Character {
     pub quests: Vec<QuestProgress>,
     pub captcha_open: bool,
     pub warp_suck_ticks: i32,
-    pub ghost_ticks: i32,
+    pub ghost_walk_tokens: i32,
+    pub ghost_token_refill_at: Option<Instant>,
+    pub last_ghost_pass_at: Option<Instant>,
     pub auto_pickup_items: Vec<i32>,
 }
 
@@ -449,6 +451,14 @@ impl Character {
     }
 
     pub fn entered_map(&mut self) {
+        let now = Instant::now();
+        if self.ghost_token_refill_at.is_none() {
+            self.ghost_token_refill_at = Some(now);
+        }
+        if self.last_ghost_pass_at.is_none() {
+            self.last_ghost_pass_at = Some(now);
+        }
+
         let mut quests_progressed = Vec::new();
         let map_id = self.map_id;
         let quest_db = QUEST_DB.load();

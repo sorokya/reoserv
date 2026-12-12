@@ -704,8 +704,6 @@ impl Map {
 
             Command::TimedDropProtection => self.timed_drop_protection(),
 
-            Command::TimedGhost => self.timed_ghost(),
-
             Command::TimedAutoPickup => self.timed_auto_pickup(),
 
             Command::TimedCleanup => self.timed_cleanup(),
@@ -755,9 +753,10 @@ impl Map {
 
             Command::Walk {
                 player_id: target_player_id,
+                action,
                 direction,
                 coords,
-            } => self.walk(target_player_id, direction, coords),
+            } => self.walk(target_player_id, action, direction, coords),
 
             Command::WithdrawGold {
                 player_id,

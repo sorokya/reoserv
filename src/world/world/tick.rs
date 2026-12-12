@@ -52,7 +52,6 @@ impl World {
                     map.jukebox_timer();
                 }
                 map.timed_drop_protection();
-                map.timed_ghost();
                 map.timed_cleanup();
                 map.timed_usage();
                 map.timed_profile_sync();

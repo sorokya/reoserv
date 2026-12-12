@@ -3,7 +3,7 @@ use eolib::protocol::{
     Coords, Direction, Emote,
     map::Emf,
     net::{
-        Item, ThreeItem,
+        Item, PacketAction, ThreeItem,
         client::{ByteCoords, StatId},
         server::{NearbyInfo, WarpEffect},
     },
@@ -482,7 +482,6 @@ pub enum Command {
     TimedWedding,
     TimedEvacuate,
     TimedDropProtection,
-    TimedGhost,
     TimedAutoPickup,
     TimedCleanup,
     TimedUsage,
@@ -526,6 +525,7 @@ pub enum Command {
     },
     Walk {
         player_id: i32,
+        action: PacketAction,
         direction: Direction,
         coords: Coords,
     },
@@ -685,7 +685,6 @@ impl Command {
             Command::TimedWedding => "TimedWedding",
             Command::TimedEvacuate => "TimedEvacuate",
             Command::TimedDropProtection => "TimedDropProtection",
-            Command::TimedGhost => "TimedGhost",
             Command::TimedAutoPickup => "TimedAutoPickup",
             Command::TimedCleanup => "TimedCleanup",
             Command::TimedUsage => "TimedUsage",

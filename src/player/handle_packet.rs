@@ -95,7 +95,7 @@ impl Player {
             PacketFamily::StatSkill => self.handle_stat_skill(action, reader),
             PacketFamily::Talk => self.handle_talk(action, reader),
             PacketFamily::Trade => self.handle_trade(action, reader),
-            PacketFamily::Walk => self.handle_walk(reader),
+            PacketFamily::Walk => self.handle_walk(action, reader),
             PacketFamily::Warp => self.handle_warp(action, reader).await,
             PacketFamily::Unrecognized(0xfe) => {} // ignored packet
             PacketFamily::Unrecognized(FAMILY_CAPTCHA) => self.handle_captcha(action, reader).await,

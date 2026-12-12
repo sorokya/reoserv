@@ -1,6 +1,6 @@
 use eolib::protocol::net::{
     PacketAction, PacketFamily,
-    server::{ChairCloseServerPacket, SitCloseServerPacket, SitState},
+    server::{ChairCloseServerPacket, ChairRemoveServerPacket, SitCloseServerPacket, SitState},
 };
 
 use crate::utils::get_next_coords;
@@ -62,8 +62,8 @@ impl Map {
                     self.send_packet_near_player(
                         player_id,
                         PacketAction::Remove,
-                        PacketFamily::Sit,
-                        &packet,
+                        PacketFamily::Chair,
+                        &ChairRemoveServerPacket { player_id, coords },
                     );
                 }
             }

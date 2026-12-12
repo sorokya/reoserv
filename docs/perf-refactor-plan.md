@@ -106,21 +106,21 @@ Ownership after the refactor:
 
 ## Phase 2: World stops querying players (the core fix)
 
-- [ ] Introduce `PlayerDirectory` in `World`: `HashMap<i32, PlayerEntry>` plus
+- [x] Introduce `PlayerDirectory` in `World`: `HashMap<i32, PlayerEntry>` plus
       `name → id` index. `PlayerEntry` holds everything world-level features read:
       account id, name, admin level, `ClientState`, map id, guild tag, level, class,
       title, icon inputs, writer handle.
-- [ ] Push updates into it: player state transitions (`SetState` event), map enter/leave
+- [x] Push updates into it: player state transitions (`SetState` event), map enter/leave
       (map → world `CharacterMoved { map_id }`), level up / title / admin level / guild
       changes (emitted by the map, which owns the character).
-- [ ] Rewrite to read only the directory (become sync, no `.await`):
+- [x] Rewrite to read only the directory (become sync, no `.await`):
   - `broadcast_global_message`, `broadcast_admin_message`, `broadcast_announcement`
   - `send_private_message`, `send_admin_message`, `report_player`
   - `request_player_list`, `request_player_name_list`
   - `get_character_by_name` (returns entry, not a cloned `Character`)
   - party: `create_party`, `join_party`, `accept_party_request`, `get_member_list`
   - `disband_guild`
-- [ ] Features that need the *full* character (admin `request_player_info`,
+- [x] Features that need the *full* character (admin `request_player_info`,
       `request_player_inventory`, `set_character_property`): world forwards the
       request to the owning map with the requester's id, and the map sends the reply
       packet to the requester directly. Nobody awaits.
@@ -142,6 +142,13 @@ Ownership after the refactor:
       storm then no longer waits on a busy world.
 
 ## Phase 4: Shutdown (Issue 4)
+
+- [ ] Since Phase 1c, `send_buf_await` only waits for the close packet to be *queued*;
+      wait for player writers to drain (with a deadline) before the process exits so
+      the Message_Close packet actually reaches clients.
+- [ ] The accept loops in `main.rs` still await `world.get_next_player_id()` and
+      `world.add_player()` per connection; make player-id allocation an atomic counter
+      and `add_player` fire-and-forget so a busy world can't stall accepting.
 
 - [ ] `World::shutdown`: tell maps to snapshot → save worker flushes (awaited, with a
       deadline), push the close packet to every writer queue without waiting for a

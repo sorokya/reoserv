@@ -232,7 +232,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Skills: {}", spell_db.skills.len());
     tracing::info!("Quests: {}", quest_db.len());
 
-    let saver = character_saver::CharacterSaverHandle::new(db.clone());
+    let saver = character_saver::CharacterSaverHandle::new(db.background());
     let world = WorldHandle::new(db.clone(), saver.clone());
     {
         let world = world.clone();

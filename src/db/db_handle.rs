@@ -53,7 +53,6 @@ impl DbHandle {
     }
 
     /// Returns a handle that routes commands to the background lane.
-    #[allow(dead_code)]
     pub fn background(&self) -> DbHandle {
         let mut handle = self.clone();
         handle.route_background = true;

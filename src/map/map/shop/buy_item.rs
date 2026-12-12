@@ -8,10 +8,22 @@ use eolib::protocol::{
 use crate::{NPC_DB, SETTINGS, SHOP_DB};
 
 use super::super::Map;
+use super::{calculate_shop_price, exceeds_shop_transaction_limit};
 
 impl Map {
     pub fn buy_item(&mut self, player_id: i32, npc_index: i32, item: Item) {
         if item.amount <= 0 || item.amount > SETTINGS.load().limits.max_item {
+            return;
+        }
+
+        if exceeds_shop_transaction_limit(item.amount, SETTINGS.load().limits.max_shop_transaction)
+        {
+            tracing::warn!(
+                "Player {} tried to buy {} of item {} at once",
+                player_id,
+                item.amount,
+                item.id
+            );
             return;
         }
 
@@ -62,7 +74,10 @@ impl Map {
 
         let amount = cmp::min(amount, trade.max_amount);
 
-        let price = trade.buy_price * amount;
+        let price = match calculate_shop_price(trade.buy_price, amount) {
+            Some(price) => price,
+            None => return,
+        };
 
         if character.get_item_amount(1) < price {
             return;

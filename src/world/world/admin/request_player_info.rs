@@ -11,6 +11,10 @@ use super::super::World;
 impl World {
     // TODO: Work when player offline
     pub fn request_player_info(&mut self, player_id: i32, name: String) {
+        if self.deny_admin_target_by_id(player_id, &name, true) {
+            return;
+        }
+
         let player = match self.players.get(&player_id) {
             Some(entry) => entry.handle.clone(),
             None => return,

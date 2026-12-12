@@ -52,6 +52,10 @@ impl Map {
             character.trade_items.push(item);
         }
 
+        if let Some(player) = character.player.as_ref() {
+            player.set_trade_accepted(false);
+        }
+
         self.send_trade_update(player_id, partner_id);
     }
 }

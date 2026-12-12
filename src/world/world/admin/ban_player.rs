@@ -9,6 +9,10 @@ impl World {
         duration: String,
         silent: bool,
     ) {
+        if self.deny_admin_target(&admin_name, &victim_name, false) {
+            return;
+        }
+
         if let Some(player) = self.players.handle_by_name(&victim_name) {
             player.close("Player banned".to_string());
         }

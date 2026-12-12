@@ -6,7 +6,7 @@ use eolib::protocol::{
     r#pub::NpcType,
 };
 
-use crate::{NPC_DB, SKILL_MASTER_DB};
+use crate::{NPC_DB, SKILL_MASTER_DB, utils::in_client_range};
 
 use super::super::Map;
 
@@ -24,6 +24,15 @@ impl Map {
         };
 
         if npc_data.r#type != NpcType::Trainer {
+            return;
+        }
+
+        let character = match self.characters.get(&player_id) {
+            Some(character) => character,
+            None => return,
+        };
+
+        if !in_client_range(&character.coords, &npc.coords) {
             return;
         }
 

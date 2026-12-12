@@ -1,5 +1,7 @@
 use eolib::protocol::net::{PacketAction, PacketFamily, server::TalkSpecServerPacket};
 
+use crate::{LANG, SETTINGS};
+
 use super::super::World;
 
 impl World {
@@ -23,5 +25,13 @@ impl World {
                 admin_name: admin_name.to_owned(),
             },
         );
+
+        if !SETTINGS.load().admin.mute_target_only {
+            self.broadcast_server_message(&get_lang_string!(
+                &LANG.load().announce_mute,
+                victim = victim_name,
+                name = admin_name
+            ));
+        }
     }
 }

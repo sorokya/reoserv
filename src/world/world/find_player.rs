@@ -3,6 +3,8 @@ use eolib::protocol::net::{
     server::{PlayersNet242ServerPacket, PlayersPingServerPacket},
 };
 
+use crate::SETTINGS;
+
 use super::World;
 
 impl World {
@@ -17,7 +19,7 @@ impl World {
             .player_id_by_name(&name)
             .and_then(|player_id| self.players.get(&player_id))
             .and_then(|entry| entry.profile.as_ref())
-            .is_some_and(|profile| profile.hidden);
+            .is_some_and(|profile| SETTINGS.load().admin.hides_online(profile.hidden));
 
         if self.players.has_character(&name) && !hidden {
             player.send(

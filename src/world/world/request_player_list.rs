@@ -6,6 +6,7 @@ use eolib::protocol::net::{
     },
 };
 
+use crate::SETTINGS;
 use crate::utils::pad_string;
 
 use super::World;
@@ -25,7 +26,7 @@ impl World {
                 None => continue,
             };
 
-            if profile.hidden {
+            if SETTINGS.load().admin.hides_online(profile.hidden) {
                 continue;
             }
 

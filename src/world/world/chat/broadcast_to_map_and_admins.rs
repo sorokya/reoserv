@@ -6,6 +6,8 @@ use eolib::{
     },
 };
 
+use crate::{SETTINGS, settings::NoticeScope};
+
 use super::super::World;
 
 impl World {
@@ -36,6 +38,15 @@ impl World {
                     .handle
                     .send_buf(PacketAction::Server, PacketFamily::Talk, buf.clone());
             }
+        }
+    }
+
+    /// Sends a kick, ban, freeze or unfreeze notice where `admin.notice_scope`
+    /// says: the original's victim map plus admins, or the server as before.
+    pub fn broadcast_moderation_notice(&self, map_id: Option<i32>, message: &str) {
+        match SETTINGS.load().admin.notice_scope {
+            NoticeScope::MapAndAdmins => self.broadcast_to_map_and_admins(map_id, message),
+            NoticeScope::Global => self.broadcast_server_message(message),
         }
     }
 }

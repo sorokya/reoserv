@@ -7,6 +7,7 @@ use eolib::protocol::net::{
 };
 
 use super::World;
+use crate::SETTINGS;
 
 impl World {
     pub fn request_player_name_list(&self, player_id: i32) {
@@ -19,7 +20,7 @@ impl World {
 
         for entry in self.players.values() {
             if let Some(profile) = &entry.profile
-                && !profile.hidden
+                && !SETTINGS.load().admin.hides_online(profile.hidden)
             {
                 players.push(profile.name.clone());
             }

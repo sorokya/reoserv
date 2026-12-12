@@ -11,6 +11,7 @@ impl World {
         let free_map = settings.jail.free_map;
         let free_x = settings.jail.free_x;
         let free_y = settings.jail.free_y;
+        let jailed_only = settings.admin.free_jailed_only;
         drop(settings);
 
         let mut player_online = false;
@@ -24,7 +25,9 @@ impl World {
                 .and_then(|entry| entry.profile.as_ref())
                 .is_some_and(|profile| profile.map_id == jail_map);
 
-            if on_jail_map && let Some(player) = self.players.handle_by_name(&victim_name) {
+            if frees_on_map(jailed_only, on_jail_map)
+                && let Some(player) = self.players.handle_by_name(&victim_name)
+            {
                 player.request_warp(
                     free_map,
                     Coords {
@@ -40,8 +43,8 @@ impl World {
         if !player_online {
             let db = self.db.clone();
             tokio::spawn(async move {
-                if let Err(e) = db
-                    .execute(&insert_params(
+                let result = if jailed_only {
+                    db.execute(&insert_params(
                         include_str!("../../../sql/offline_free.sql"),
                         &[
                             ("map", &free_map),
@@ -52,10 +55,46 @@ impl World {
                         ],
                     ))
                     .await
-                {
+                } else {
+                    db.execute(&insert_params(
+                        include_str!("../../../sql/offline_jail.sql"),
+                        &[
+                            ("map", &free_map),
+                            ("x", &free_x),
+                            ("y", &free_y),
+                            ("name", &victim_name),
+                        ],
+                    ))
+                    .await
+                };
+
+                if let Err(e) = result {
                     tracing::error!("Failed to free player: {}", e);
                 }
             });
         }
+    }
+}
+
+/// Whether `$free` moves a player: on any map as reoserv did before, or only
+/// from the jail map as the original does.
+fn frees_on_map(jailed_only: bool, on_jail_map: bool) -> bool {
+    !jailed_only || on_jail_map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frees_on_map;
+
+    #[test]
+    fn freeing_only_from_jail_needs_the_jail_map() {
+        assert!(frees_on_map(true, true));
+        assert!(!frees_on_map(true, false));
+    }
+
+    #[test]
+    fn freeing_anywhere_ignores_the_map() {
+        assert!(frees_on_map(false, true));
+        assert!(frees_on_map(false, false));
     }
 }

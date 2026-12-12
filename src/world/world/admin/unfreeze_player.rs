@@ -24,7 +24,7 @@ impl World {
             &WalkOpenServerPacket::new(),
         );
 
-        self.broadcast_to_map_and_admins(
+        self.broadcast_moderation_notice(
             map_id,
             &get_lang_string!(
                 &LANG.load().announce_unfreeze,

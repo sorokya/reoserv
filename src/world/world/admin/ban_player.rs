@@ -27,7 +27,7 @@ impl World {
         let live_hdid = self.players.hdid_by_name(&victim_name);
 
         if !silent {
-            self.broadcast_to_map_and_admins(
+            self.broadcast_moderation_notice(
                 map_id,
                 &get_lang_string!(
                     &LANG.load().announce_remove,

@@ -820,6 +820,76 @@ impl Default for Moderation {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Admin {
+    #[serde(default = "default_admin_hide_hidden_admins")]
+    pub hide_hidden_admins: bool,
+    #[serde(default = "default_admin_quake_own_map_only")]
+    pub quake_own_map_only: bool,
+    #[serde(default = "default_admin_quake_random_strength")]
+    pub quake_random_strength: bool,
+    #[serde(default = "default_admin_notice_scope")]
+    pub notice_scope: NoticeScope,
+    #[serde(default = "default_admin_free_jailed_only")]
+    pub free_jailed_only: bool,
+    #[serde(default = "default_admin_mute_target_only")]
+    pub mute_target_only: bool,
+    #[serde(default = "default_admin_warp_to_me_facing_tile")]
+    pub warp_to_me_facing_tile: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeScope {
+    MapAndAdmins,
+    Global,
+}
+
+fn default_admin_hide_hidden_admins() -> bool {
+    true
+}
+fn default_admin_quake_own_map_only() -> bool {
+    true
+}
+fn default_admin_quake_random_strength() -> bool {
+    true
+}
+fn default_admin_notice_scope() -> NoticeScope {
+    NoticeScope::MapAndAdmins
+}
+fn default_admin_free_jailed_only() -> bool {
+    true
+}
+fn default_admin_mute_target_only() -> bool {
+    true
+}
+fn default_admin_warp_to_me_facing_tile() -> bool {
+    true
+}
+
+impl Default for Admin {
+    fn default() -> Self {
+        Self {
+            hide_hidden_admins: default_admin_hide_hidden_admins(),
+            quake_own_map_only: default_admin_quake_own_map_only(),
+            quake_random_strength: default_admin_quake_random_strength(),
+            notice_scope: default_admin_notice_scope(),
+            free_jailed_only: default_admin_free_jailed_only(),
+            mute_target_only: default_admin_mute_target_only(),
+            warp_to_me_facing_tile: default_admin_warp_to_me_facing_tile(),
+        }
+    }
+}
+
+impl Admin {
+    /// Whether a hidden character is hidden from everyone else too. With
+    /// `hide_hidden_admins` off, hidden characters stay in online lists, find
+    /// and whispers, as reoserv did before.
+    pub fn hides_online(&self, hidden: bool) -> bool {
+        self.hide_hidden_admins && hidden
+    }
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Chat {
     #[serde(default = "default_chat_local_budget")]
     pub local_budget: i32,
@@ -1563,6 +1633,8 @@ pub struct Settings {
     #[serde(default)]
     pub moderation: Moderation,
     #[serde(default)]
+    pub admin: Admin,
+    #[serde(default)]
     pub chat: Chat,
 }
 
@@ -1580,5 +1652,34 @@ impl Settings {
 
     pub fn reload() -> Result<Self, ConfigError> {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Admin, NoticeScope};
+
+    #[test]
+    fn admin_defaults_follow_the_original() {
+        let admin = Admin::default();
+
+        assert!(admin.hide_hidden_admins);
+        assert!(admin.quake_own_map_only);
+        assert!(admin.quake_random_strength);
+        assert_eq!(admin.notice_scope, NoticeScope::MapAndAdmins);
+        assert!(admin.free_jailed_only);
+        assert!(admin.mute_target_only);
+        assert!(admin.warp_to_me_facing_tile);
+    }
+
+    #[test]
+    fn hidden_characters_follow_the_online_option() {
+        let mut admin = Admin::default();
+        assert!(admin.hides_online(true));
+        assert!(!admin.hides_online(false));
+
+        admin.hide_hidden_admins = false;
+        assert!(!admin.hides_online(true));
+        assert!(!admin.hides_online(false));
     }
 }

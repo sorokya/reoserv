@@ -6,7 +6,7 @@ use eolib::protocol::{Coords, Direction};
 use crate::commands::{ArgType, Command};
 use crate::{character::Character, player::PlayerHandle, world::WorldHandle};
 
-use crate::{COMMANDS, ITEM_DB, NPC_DB, map::registry};
+use crate::{COMMANDS, ITEM_DB, NPC_DB, SETTINGS, map::registry};
 
 async fn warp(args: &[String], character: &Character, _world: &WorldHandle) {
     let player = match character.player.as_ref() {
@@ -47,6 +47,16 @@ fn clamp_quake_strength(strength: i64) -> i32 {
     strength.clamp(1, 7) as i32
 }
 
+/// A strength typed after `$quake`: held to 1-7 by the original, or used as
+/// typed by reoserv before.
+fn quake_argument_strength(strength: i64, original: bool) -> i32 {
+    if original {
+        clamp_quake_strength(strength)
+    } else {
+        strength as i32
+    }
+}
+
 /// The tile in front of a character, as the original's `$t` uses it.
 fn facing_tile(coords: Coords, direction: Direction) -> Coords {
     match direction {
@@ -73,15 +83,19 @@ fn facing_tile(coords: Coords, direction: Direction) -> Coords {
 async fn warp_to_me(args: &[String], character: &Character, world: &WorldHandle) {
     let target_name = &args[0];
 
-    let coords = facing_tile(character.coords, character.direction);
-    // The original falls back to the admin's own tile when the facing tile is
-    // not clear.
-    let coords = match registry::get_map(character.map_id) {
-        Some(map) => match map.is_tile_clear(coords).await {
-            Ok(true) => coords,
-            _ => character.coords,
-        },
-        None => character.coords,
+    let coords = if SETTINGS.load().admin.warp_to_me_facing_tile {
+        let coords = facing_tile(character.coords, character.direction);
+        // The original falls back to the admin's own tile when the facing tile
+        // is not clear.
+        match registry::get_map(character.map_id) {
+            Some(map) => match map.is_tile_clear(coords).await {
+                Ok(true) => coords,
+                _ => character.coords,
+            },
+            None => character.coords,
+        }
+    } else {
+        character.coords
     };
 
     if let Ok(target) = world.get_character_by_name(target_name).await {
@@ -442,14 +456,24 @@ pub async fn handle_command(
                         true,
                     ),
                     "quake" => {
+                        let settings = SETTINGS.load();
+                        let admin = &settings.admin;
                         let magnitude = match args.first() {
-                            Some(raw) => clamp_quake_strength(raw.parse::<i64>().unwrap()),
-                            None => {
+                            Some(raw) => quake_argument_strength(
+                                raw.parse::<i64>().unwrap(),
+                                admin.quake_random_strength,
+                            ),
+                            None if admin.quake_random_strength => {
                                 let mut rng = crate::utils::new_seeded_rng();
                                 rng.rand_range(1..8) as i32
                             }
+                            None => 1,
                         };
-                        world.quake(character.map_id, magnitude)
+                        if admin.quake_own_map_only {
+                            world.quake(character.map_id, magnitude)
+                        } else {
+                            world.quake_all(magnitude)
+                        }
                     }
                     "mute" => world.mute_player(args[0].to_owned(), character.name.to_owned()),
                     "player" => {
@@ -488,7 +512,7 @@ pub async fn handle_command(
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_quake_strength, facing_tile};
+    use super::{clamp_quake_strength, facing_tile, quake_argument_strength};
     use eolib::protocol::{Coords, Direction};
 
     #[test]
@@ -498,6 +522,14 @@ mod tests {
         assert_eq!(clamp_quake_strength(5), 5);
         assert_eq!(clamp_quake_strength(7), 7);
         assert_eq!(clamp_quake_strength(8), 7);
+    }
+
+    #[test]
+    fn quake_argument_strength_follows_the_option() {
+        assert_eq!(quake_argument_strength(8, true), 7);
+        assert_eq!(quake_argument_strength(0, true), 1);
+        assert_eq!(quake_argument_strength(8, false), 8);
+        assert_eq!(quake_argument_strength(0, false), 0);
     }
 
     #[test]

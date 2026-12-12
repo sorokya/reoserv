@@ -219,6 +219,47 @@ info_reveals_drops = true
 # How often character usage increments in seconds
 usage_rate = 60
 
+[admin]
+
+# true  = a hidden admin is left out of the online lists, find and whispers,
+#         as the original does (the admin can still chat)
+# false = hidden admins stay listed and can be found and whispered, as
+#         reoserv did before
+hide_hidden_admins = true
+
+# $quake map range:
+# true  = only the admin's own map shakes (the original)
+# false = every map shakes, as reoserv did before
+quake_own_map_only = true
+
+# $quake strength:
+# true  = no argument picks a random strength 1-7 and a given strength is held
+#         to 1-7 (the original)
+# false = no argument uses strength 1 and a given strength is used as typed,
+#         as reoserv did before
+quake_random_strength = true
+
+# Where kick, ban, freeze and unfreeze notices go:
+# "map_and_admins" = the victim's map and every admin (the original)
+# "global"         = every player on the server, as reoserv did before
+notice_scope = "map_and_admins"
+
+# $free target:
+# true  = only a player on the jail map is freed (the original)
+# false = any player is freed, as reoserv did before
+free_jailed_only = true
+
+# $mute notice:
+# true  = only the muted player is told (the original)
+# false = the whole server is told too, as reoserv did before
+mute_target_only = true
+
+# $t destination:
+# true  = the tile the admin is facing, falling back to the admin's tile when
+#         it is not clear (the original)
+# false = the admin's own tile, as reoserv did before
+warp_to_me_facing_tile = true
+
 [bard]
 
 # Graphic IDs of weapons that are valid instruments

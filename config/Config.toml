@@ -17,7 +17,11 @@ max_connections = 300
 max_connections_per_ip = 3
 
 # Seconds an IP must wait before reconnecting to the server
-ip_reconnect_limit = 10
+ip_reconnect_limit = 12
+
+# Seconds an IP is blocked after sending malformed traffic (a bad init packet
+# or a packet with an invalid/too long length). 0 to disable.
+malformed_packet_block = 30
 
 # Number of seconds to wait before dropping an uninitialized connection
 hangup_delay = 10

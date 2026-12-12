@@ -346,12 +346,17 @@ async fn run_player(mut player: Player) {
             result = player.packets.recv() => match result {
                 Some(IncomingFrame::Frame(raw)) => match player.bus.process_frame(raw) {
                     Ok(packet) => player.handle_packet(packet).await,
-                    Err(e) => player.close(format!("{}", e)).await,
+                    // process_frame only fails on malformed framing.
+                    Err(e) => player.close_malformed(format!("{}", e)).await,
                 },
                 Some(IncomingFrame::Error(e)) => {
                     match e.kind() {
                         std::io::ErrorKind::BrokenPipe => {
                             player.close("Closed by peer".to_string()).await;
+                        },
+                        // A bad packet length or over-long frame is malformed traffic.
+                        std::io::ErrorKind::InvalidData => {
+                            player.close_malformed(format!("{}", e)).await;
                         },
                         _ => {
                             player.close(format!("{}", e)).await;

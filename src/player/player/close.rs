@@ -1,6 +1,14 @@
 use super::Player;
 
 impl Player {
+    /// Closes the connection after malformed traffic (bad init packet or framing
+    /// error), additionally blocking the IP. Fire-and-forget: the actor does not
+    /// wait for the world.
+    pub async fn close_malformed(&mut self, reason: String) {
+        self.world.block_ip_for_malformed_packet(&self.ip);
+        self.close(reason).await;
+    }
+
     pub async fn close(&mut self, reason: String) {
         if let Some(map) = self.map.as_ref() {
             match map.leave(self.id, None, self.interact_player_id).await {

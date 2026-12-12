@@ -27,7 +27,7 @@ impl Player {
         let request = match InitInitClientPacket::deserialize(&reader) {
             Ok(request) => request,
             Err(e) => {
-                self.close(format!("Failed to deserialize InitInitClientPacket: {}", e))
+                self.close_malformed(format!("Failed to deserialize InitInitClientPacket: {}", e))
                     .await;
                 return;
             }

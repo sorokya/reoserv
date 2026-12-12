@@ -30,6 +30,9 @@ pub enum Command {
         ip: String,
         respond_to: oneshot::Sender<()>,
     },
+    BlockIpForMalformedPacket {
+        ip: String,
+    },
     AddLoggedInAccount {
         account_id: i32,
     },
@@ -105,6 +108,10 @@ pub enum Command {
     GetIpLastConnect {
         ip: String,
         respond_to: oneshot::Sender<Option<DateTime<Utc>>>,
+    },
+    IsIpBlocked {
+        ip: String,
+        respond_to: oneshot::Sender<bool>,
     },
     GetPlayer {
         player_id: i32,
@@ -240,6 +247,7 @@ impl Command {
             Command::AddCharacter { .. } => "AddCharacter",
             Command::AddGuildMember { .. } => "AddGuildMember",
             Command::AddConnection { .. } => "AddConnection",
+            Command::BlockIpForMalformedPacket { .. } => "BlockIpForMalformedPacket",
             Command::AddLoggedInAccount { .. } => "AddLoggedInAccount",
             Command::AddPendingLogin { .. } => "AddPendingLogin",
             Command::RemovePendingLogin { .. } => "RemovePendingLogin",
@@ -259,6 +267,7 @@ impl Command {
             Command::GetConnectionCount { .. } => "GetConnectionCount",
             Command::GetIpConnectionCount { .. } => "GetIpConnectionCount",
             Command::GetIpLastConnect { .. } => "GetIpLastConnect",
+            Command::IsIpBlocked { .. } => "IsIpBlocked",
             Command::GetPlayer { .. } => "GetPlayer",
             Command::GetPlayerCount { .. } => "GetPlayerCount",
             Command::GetPlayerParty { .. } => "GetPlayerParty",

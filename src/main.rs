@@ -339,23 +339,22 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
 
-            // Check reconnect rate limiting
+            if let Ok(true) = server_world.is_ip_blocked(&ip).await {
+                tracing::warn!("{} has been disconnected because it is blocked", addr);
+                continue;
+            }
+
+            // Check reconnect rate limiting (localhost is always allowed)
             match server_world.get_ip_last_connect(&ip).await {
-                Ok(Some(last_connect)) => {
-                    let time_since_last_connect = now - last_connect;
-                    if SETTINGS.load().server.ip_reconnect_limit != 0
-                        && time_since_last_connect.num_seconds()
-                            < SETTINGS.load().server.ip_reconnect_limit.into()
-                    {
+                Ok(last_connect) => {
+                    let limit = i64::from(SETTINGS.load().server.ip_reconnect_limit);
+                    if connection_log::is_reconnect_blocked(&ip, last_connect, limit, now) {
                         tracing::warn!(
                             "{} has been disconnected because it reconnected too quickly",
                             addr
                         );
                         continue;
                     }
-                }
-                Ok(None) => {
-                    // First connection from this IP, allow it
                 }
                 Err(e) => {
                     tracing::warn!("Failed to check last connect time for {}: {}", ip, e);
@@ -472,23 +471,22 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
 
-                // Check reconnect rate limiting
+                if let Ok(true) = websocket_world.is_ip_blocked(&ip).await {
+                    tracing::warn!("{} has been disconnected because it is blocked", addr);
+                    continue;
+                }
+
+                // Check reconnect rate limiting (localhost is always allowed)
                 match websocket_world.get_ip_last_connect(&ip).await {
-                    Ok(Some(last_connect)) => {
-                        let time_since_last_connect = now - last_connect;
-                        if SETTINGS.load().server.ip_reconnect_limit != 0
-                            && time_since_last_connect.num_seconds()
-                                < SETTINGS.load().server.ip_reconnect_limit.into()
-                        {
+                    Ok(last_connect) => {
+                        let limit = i64::from(SETTINGS.load().server.ip_reconnect_limit);
+                        if connection_log::is_reconnect_blocked(&ip, last_connect, limit, now) {
                             tracing::warn!(
                                 "{} has been disconnected because it reconnected too quickly",
                                 addr
                             );
                             continue;
                         }
-                    }
-                    Ok(None) => {
-                        // First connection from this IP, allow it
                     }
                     Err(e) => {
                         tracing::warn!("Failed to check last connect time for {}: {}", ip, e);

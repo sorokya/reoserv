@@ -7,7 +7,7 @@ use chrono::Utc;
 use std::{
     collections::HashMap,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -24,9 +24,9 @@ pub struct World {
     saver: CharacterSaverHandle,
     maps: Option<HashMap<i32, MapHandle>>,
     parties: Vec<Party>,
+    party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
     npc_act_ticks: i32,
     item_spawn_ticks: i32,
-    player_recover_ticks: i32,
     npc_recover_ticks: i32,
     quake_ticks: i32,
     spike_ticks: i32,
@@ -64,6 +64,7 @@ impl World {
         saver: CharacterSaverHandle,
         tick_pending: Arc<AtomicBool>,
         player_id_allocator: Arc<PlayerIdAllocator>,
+        party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
     ) -> Self {
         Self {
             rx,
@@ -75,9 +76,9 @@ impl World {
             guilds: HashMap::new(),
             maps: None,
             parties: Vec::new(),
+            party_members,
             npc_act_ticks: 0,
             item_spawn_ticks: 0,
-            player_recover_ticks: 0,
             npc_recover_ticks: 0,
             quake_ticks: 0,
             spike_ticks: 0,
@@ -91,6 +92,17 @@ impl World {
             save_in_progress: Arc::new(AtomicBool::new(false)),
             save_finished: Arc::new(Notify::new()),
             player_id_allocator,
+        }
+    }
+
+    fn rebuild_party_cache(&self) {
+        if let Ok(mut cache) = self.party_members.write() {
+            cache.clear();
+            for party in &self.parties {
+                for member_id in &party.members {
+                    cache.insert(*member_id, party.members.clone());
+                }
+            }
         }
     }
 

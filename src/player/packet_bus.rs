@@ -145,7 +145,7 @@ impl PlayerConnection {
 pub struct PacketBus {
     writer: mpsc::Sender<Outgoing>,
     pub log: PacketLog,
-    pub need_pong: bool,
+    pub missed_pings: i32,
     pub sequencer: Sequencer,
     pub upcoming_sequence_start: i32,
     pub server_enryption_multiple: Arc<AtomicU8>,
@@ -164,7 +164,7 @@ impl PacketBus {
         Self {
             writer,
             log: PacketLog::new(),
-            need_pong: false,
+            missed_pings: 0,
             sequencer,
             upcoming_sequence_start: 0,
             server_enryption_multiple,

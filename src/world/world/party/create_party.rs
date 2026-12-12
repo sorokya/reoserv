@@ -29,6 +29,7 @@ impl World {
         };
 
         self.parties.push(Party::new(leader_id, member_id));
+        self.rebuild_party_cache();
 
         let packet = PartyCreateServerPacket {
             members: vec![

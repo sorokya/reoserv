@@ -76,7 +76,7 @@ fn default_server_max_login_attempts() -> i32 {
     3
 }
 fn default_server_ping_rate() -> i32 {
-    60
+    20
 }
 fn default_server_enforce_sequence() -> bool {
     true
@@ -400,16 +400,16 @@ fn default_world_drop_distance() -> i32 {
     2
 }
 fn default_world_drop_protect_player() -> i32 {
-    5
+    6
 }
 fn default_world_drop_protect_npc() -> i32 {
-    30
+    61
 }
 fn default_world_recover_rate() -> i32 {
-    720
+    488
 }
 fn default_world_npc_recover_rate() -> i32 {
-    840
+    1128
 }
 fn default_world_chest_spawn_rate() -> i32 {
     480
@@ -510,8 +510,12 @@ pub struct NPCs {
     pub instant_spawn: bool,
     #[serde(default = "default_npcs_freeze_on_empty_map")]
     pub freeze_on_empty_map: bool,
+    #[serde(default = "default_npcs_aggro_distance")]
+    pub aggro_distance: i32,
     #[serde(default = "default_npcs_chase_distance")]
     pub chase_distance: i32,
+    #[serde(default = "default_npcs_max_chasers")]
+    pub max_chasers: i32,
     #[serde(default = "default_npcs_bored_timer")]
     pub bored_timer: i32,
     #[serde(default = "default_npcs_act_rate")]
@@ -530,6 +534,8 @@ pub struct NPCs {
     pub speed_5: i32,
     #[serde(default = "default_npcs_speed_6")]
     pub speed_6: i32,
+    #[serde(default = "default_npcs_speed_7")]
+    pub speed_7: i32,
     #[serde(default = "default_npcs_talk_rate")]
     pub talk_rate: i32,
 }
@@ -541,7 +547,13 @@ fn default_npcs_freeze_on_empty_map() -> bool {
     true
 }
 fn default_npcs_chase_distance() -> i32 {
-    10
+    16
+}
+fn default_npcs_aggro_distance() -> i32 {
+    11
+}
+fn default_npcs_max_chasers() -> i32 {
+    2
 }
 fn default_npcs_bored_timer() -> i32 {
     240
@@ -570,6 +582,9 @@ fn default_npcs_speed_5() -> i32 {
 fn default_npcs_speed_6() -> i32 {
     120
 }
+fn default_npcs_speed_7() -> i32 {
+    240
+}
 fn default_npcs_talk_rate() -> i32 {
     300
 }
@@ -579,7 +594,9 @@ impl Default for NPCs {
         Self {
             instant_spawn: default_npcs_instant_spawn(),
             freeze_on_empty_map: default_npcs_freeze_on_empty_map(),
+            aggro_distance: default_npcs_aggro_distance(),
             chase_distance: default_npcs_chase_distance(),
+            max_chasers: default_npcs_max_chasers(),
             bored_timer: default_npcs_bored_timer(),
             act_rate: default_npcs_act_rate(),
             speed_0: default_npcs_speed_0(),
@@ -589,6 +606,7 @@ impl Default for NPCs {
             speed_4: default_npcs_speed_4(),
             speed_5: default_npcs_speed_5(),
             speed_6: default_npcs_speed_6(),
+            speed_7: default_npcs_speed_7(),
             talk_rate: default_npcs_talk_rate(),
         }
     }

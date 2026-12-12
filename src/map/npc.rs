@@ -25,6 +25,7 @@ pub struct Npc {
     pub hp: i32,
     pub max_hp: i32,
     pub opponents: Vec<NpcOpponent>,
+    pub chase_target_id: Option<i32>,
     pub boss: bool,
     pub child: bool,
 }
@@ -200,6 +201,7 @@ impl NPCBuilder {
             hp: self.hp,
             max_hp: self.max_hp,
             opponents: Vec::new(),
+            chase_target_id: None,
             boss: self.boss,
             child: self.child,
         }

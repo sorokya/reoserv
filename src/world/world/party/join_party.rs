@@ -25,6 +25,7 @@ impl World {
         };
 
         party.members.push(player_id);
+        self.rebuild_party_cache();
 
         let profile = match self
             .players

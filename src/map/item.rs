@@ -7,6 +7,7 @@ pub struct Item {
     pub amount: i32,
     pub coords: Coords,
     pub owner: i32,
+    pub owner_account_id: i32,
     pub protected_ticks: i32,
 }
 

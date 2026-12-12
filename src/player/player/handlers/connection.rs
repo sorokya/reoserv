@@ -50,7 +50,7 @@ impl Player {
     pub async fn handle_connection(&mut self, action: PacketAction, reader: EoReader) {
         match action {
             PacketAction::Accept => self.connection_accept(reader).await,
-            PacketAction::Ping => self.bus.need_pong = false,
+            PacketAction::Ping => self.bus.missed_pings = 0,
             _ => tracing::error!("Unhandled packet Connection_{:?}", action),
         }
     }

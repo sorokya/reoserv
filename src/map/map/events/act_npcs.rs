@@ -13,13 +13,12 @@ use eolib::protocol::{
 };
 use eolib::rng::Rng;
 
-use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
-
 use crate::{
     FORMULAS, NPC_DB, SETTINGS, TALK_DB,
     character::Character,
+    formulas::{CombatKind, DamageInput, calculate_damage},
     map::Npc,
-    utils::{get_distance, get_next_coords, in_range, rand_unit_float},
+    utils::{get_distance, get_next_coords, in_range},
 };
 
 use super::super::Map;
@@ -577,45 +576,21 @@ impl Map {
 
 fn get_damage_amount(rng: &mut Rng, npc: &Npc, npc_data: &EnfRecord, character: &Character) -> i32 {
     let formulas = FORMULAS.load();
-    let rand = rand_unit_float(rng);
 
-    let amount = rng.rand_range(npc_data.min_damage as u32..npc_data.max_damage as u32) as i32;
+    // The npc hits from behind when it faces the same way as the player.
+    let critical = npc.direction == character.direction;
 
-    let npc_facing_player_back_or_side =
-        (i32::from(character.direction) - i32::from(npc.direction)).abs() != 2;
-
-    let context: HashMapContext<DefaultNumericTypes> = match context_map! {
-        "critical" => npc_facing_player_back_or_side,
-        "damage" => float amount,
-        "target_armor" => float character.armor,
-        "target_sitting" => character.sit_state != SitState::Stand,
-        "accuracy" => float npc_data.accuracy,
-        "target_evade" => float character.evasion,
-    } {
-        Ok(context) => context,
-        Err(e) => {
-            tracing::error!("Failed to generate formula context: {}", e);
-            return 0;
-        }
+    let input = DamageInput {
+        min_damage: npc_data.min_damage,
+        max_damage: npc_data.max_damage,
+        accuracy: npc_data.accuracy,
+        target_evade: character.evasion,
+        target_armor: character.armor,
+        target_sitting: character.sit_state != SitState::Stand,
     };
 
-    let hit_rate = match eval_float_with_context(&formulas.hit_rate, &context) {
-        Ok(hit_rate) => hit_rate,
-        Err(e) => {
-            tracing::error!("Failed to calculate hit rate: {}", e);
-            0.0
-        }
-    };
-
-    if hit_rate < rand {
-        return 0;
-    }
-
-    match eval_float_with_context(&formulas.damage, &context) {
-        Ok(amount) => cmp::min(amount.floor() as i32, character.hp),
-        Err(e) => {
-            tracing::error!("Failed to calculate damage: {}", e);
-            0
-        }
-    }
+    cmp::min(
+        calculate_damage(&formulas, CombatKind::Npc, &input, rng, critical),
+        character.hp,
+    )
 }

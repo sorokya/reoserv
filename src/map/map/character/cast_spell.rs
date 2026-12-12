@@ -15,7 +15,12 @@ use eolib::protocol::{
 };
 
 use crate::utils::in_client_range;
-use crate::{NPC_DB, SPELL_DB, character::SpellTarget, map::QUERY_RADIUS};
+use crate::{
+    NPC_DB, SPELL_DB,
+    character::SpellTarget,
+    formulas::{CombatKind, DamageInput},
+    map::QUERY_RADIUS,
+};
 
 use super::super::Map;
 
@@ -439,20 +444,16 @@ impl Map {
             let damage_dealt = if protected {
                 0
             } else {
-                let amount = self.rng.rand_range(
-                    (attacker.min_damage + spell_data.min_damage) as u32
-                        ..(attacker.max_damage + spell_data.max_damage) as u32,
-                ) as i32;
+                let input = DamageInput {
+                    min_damage: attacker.min_damage + spell_data.min_damage,
+                    max_damage: attacker.max_damage + spell_data.max_damage,
+                    accuracy: attacker.accuracy,
+                    target_evade: npc_data.evade,
+                    target_armor: npc_data.armor,
+                    target_sitting: false,
+                };
 
-                let critical = npc.hp == npc.max_hp;
-
-                npc.damage(
-                    &mut self.rng,
-                    player_id,
-                    amount,
-                    attacker.accuracy,
-                    critical,
-                )
+                npc.damage(&mut self.rng, player_id, &input, CombatKind::Spell, false)
             };
 
             (
@@ -553,10 +554,8 @@ impl Map {
             return;
         }
 
-        let amount = self.rng.rand_range(
-            (min_damage + spell_data.min_damage) as u32
-                ..(max_damage + spell_data.max_damage) as u32,
-        ) as i32;
+        let min_damage = min_damage + spell_data.min_damage;
+        let max_damage = max_damage + spell_data.max_damage;
 
         let damage_dealt = {
             let target_character = match self.characters.get_mut(&target_player_id) {
@@ -568,9 +567,15 @@ impl Map {
                 return;
             }
 
-            let critical = target_character.hp == target_character.max_hp;
-
-            target_character.damage(&mut self.rng, amount, accuracy, critical)
+            // Spells never get the melee back-hit bonus in the original.
+            target_character.damage(
+                &mut self.rng,
+                min_damage,
+                max_damage,
+                accuracy,
+                false,
+                CombatKind::Spell,
+            )
         };
 
         {

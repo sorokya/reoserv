@@ -14,6 +14,7 @@ use eolib::protocol::{
 use crate::{
     ITEM_DB, NPC_DB, SETTINGS,
     character::Character,
+    formulas::{CombatKind, DamageInput},
     map::map::ArenaPlayer,
     utils::{get_distance, get_next_coords},
 };
@@ -190,21 +191,21 @@ impl Map {
             let damage_dealt = if protected {
                 0
             } else {
-                let amount = self
-                    .rng
-                    .rand_range(attacker.min_damage as u32..attacker.max_damage as u32)
-                    as i32;
-
-                let attacking_back_or_side =
-                    (i32::from(npc.direction) - i32::from(attacker.direction)).abs() != 2;
-
-                let critical = npc.hp == npc.max_hp || attacking_back_or_side;
+                let critical = npc.direction == attacker.direction || npc.hp == npc.max_hp;
+                let input = DamageInput {
+                    min_damage: attacker.min_damage,
+                    max_damage: attacker.max_damage,
+                    accuracy: attacker.accuracy,
+                    target_evade: npc_data.evade,
+                    target_armor: npc_data.armor,
+                    target_sitting: false,
+                };
 
                 npc.damage(
                     &mut self.rng,
                     player_id,
-                    amount,
-                    attacker.accuracy,
+                    &input,
+                    CombatKind::Physical,
                     critical,
                 )
             };
@@ -359,8 +360,6 @@ impl Map {
             None => return,
         };
 
-        let amount = self.rng.rand_range(min_damage as u32..max_damage as u32) as i32;
-
         let target_character = match self.characters.get_mut(&target_player_id) {
             Some(character) => character,
             None => return,
@@ -370,12 +369,17 @@ impl Map {
             return;
         }
 
-        let attacking_back_or_side =
-            (i32::from(target_character.direction) - i32::from(direction)).abs() != 2;
+        // A hit in the back does half again.
+        let critical = target_character.direction == direction;
 
-        let critical = target_character.hp == target_character.max_hp || attacking_back_or_side;
-
-        let damage_dealt = target_character.damage(&mut self.rng, amount, accuracy, critical);
+        let damage_dealt = target_character.damage(
+            &mut self.rng,
+            min_damage,
+            max_damage,
+            accuracy,
+            critical,
+            CombatKind::Physical,
+        );
 
         let target_character = match self.characters.get(&target_player_id) {
             Some(character) => character,

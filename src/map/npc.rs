@@ -2,9 +2,11 @@ use std::cmp;
 
 use eolib::protocol::{Coords, Direction, net::server::NpcMapInfo};
 use eolib::rng::Rng;
-use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
 
-use crate::{FORMULAS, NPC_DB, utils::rand_unit_float};
+use crate::{
+    FORMULAS,
+    formulas::{CombatKind, DamageInput, calculate_damage},
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct Npc {
@@ -53,55 +55,13 @@ impl Npc {
         &mut self,
         rng: &mut Rng,
         player_id: i32,
-        amount: i32,
-        accuracy: i32,
+        input: &DamageInput,
+        kind: CombatKind,
         critical: bool,
     ) -> i32 {
-        let npc_db = NPC_DB.load();
         let formulas = FORMULAS.load();
-        let npc_data = match npc_db.npcs.get(self.id as usize - 1) {
-            Some(npc_data) => npc_data,
-            None => {
-                return 0;
-            }
-        };
 
-        let context: HashMapContext<DefaultNumericTypes> = match context_map! {
-            "critical" => critical,
-            "damage" => float amount,
-            "target_armor" => float npc_data.armor,
-            "target_sitting" => false,
-            "accuracy" => float accuracy,
-            "target_evade" => float npc_data.evade,
-        } {
-            Ok(context) => context,
-            Err(e) => {
-                tracing::error!("Failed to generate formula context: {}", e);
-                return 0;
-            }
-        };
-
-        let hit_rate = match eval_float_with_context(&formulas.hit_rate, &context) {
-            Ok(hit_rate) => hit_rate,
-            Err(e) => {
-                tracing::error!("Failed to calculate hit rate: {}", e);
-                0.0
-            }
-        };
-
-        let rand = rand_unit_float(rng);
-
-        let damage = if hit_rate < rand {
-            0
-        } else {
-            match eval_float_with_context(&formulas.damage, &context) {
-                Ok(amount) => amount.floor() as i32,
-                Err(e) => {
-                    tracing::error!("Failed to calculate damage: {}", e);
-                    0
-                }
-            }
-        };
+        let damage = calculate_damage(&formulas, kind, input, rng, critical);
 
         self.hp -= cmp::min(damage, self.hp) as i32;
         if self.hp > 0 {

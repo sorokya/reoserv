@@ -1,6 +1,9 @@
 use eolib::protocol::{
     Direction,
-    net::{PacketAction, PacketFamily, server::FacePlayerServerPacket},
+    net::{
+        PacketAction, PacketFamily,
+        server::{FacePlayerServerPacket, SitState},
+    },
 };
 
 use super::super::Map;
@@ -11,6 +14,10 @@ impl Map {
             Some(character) => character,
             None => return,
         };
+
+        if character.sit_state != SitState::Stand {
+            return;
+        }
 
         character.direction = direction;
 

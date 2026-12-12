@@ -384,8 +384,6 @@ pub struct World {
     pub drain_tp_damage: f32,
     #[serde(default = "default_world_warp_suck_rate")]
     pub warp_suck_rate: i32,
-    #[serde(default = "default_world_ghost_rate")]
-    pub ghost_rate: i32,
     #[serde(default = "default_world_info_reveals_drops")]
     pub info_reveals_drops: bool,
     #[serde(default = "default_world_usage_rate")]
@@ -443,9 +441,6 @@ fn default_world_drain_tp_damage() -> f32 {
 fn default_world_warp_suck_rate() -> i32 {
     15
 }
-fn default_world_ghost_rate() -> i32 {
-    5
-}
 fn default_world_info_reveals_drops() -> bool {
     true
 }
@@ -473,7 +468,6 @@ impl Default for World {
             drain_hp_damage: default_world_drain_hp_damage(),
             drain_tp_damage: default_world_drain_tp_damage(),
             warp_suck_rate: default_world_warp_suck_rate(),
-            ghost_rate: default_world_ghost_rate(),
             info_reveals_drops: default_world_info_reveals_drops(),
             usage_rate: default_world_usage_rate(),
         }

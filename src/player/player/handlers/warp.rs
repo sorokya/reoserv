@@ -47,6 +47,15 @@ impl Player {
             return;
         }
 
+        if accept.map_id != warp_session.map_id {
+            tracing::warn!(
+                "Warp error: accepted map {} does not match warp map {}",
+                accept.map_id,
+                warp_session.map_id
+            );
+            return;
+        }
+
         if let Some(current_map) = &self.map {
             let character = match current_map
                 .leave(self.id, warp_session.animation, self.interact_player_id)
@@ -115,7 +124,7 @@ impl Player {
                 warp_type_data: None,
                 nearby: nearby_info,
             }
-        } else if let Some(new_map) = registry::get_map(accept.map_id) {
+        } else if let Some(new_map) = registry::get_map(warp_session.map_id) {
             if let Err(e) = new_map
                 .enter(Box::new(character.clone()), warp_session.animation)
                 .await
@@ -141,7 +150,7 @@ impl Player {
                 warp_type: WarpType::MapSwitch,
                 warp_type_data: Some(WarpAgreeServerPacketWarpTypeData::MapSwitch(
                     WarpAgreeServerPacketWarpTypeDataMapSwitch {
-                        map_id: accept.map_id,
+                        map_id: warp_session.map_id,
                         warp_effect: warp_session.animation.unwrap_or(WarpEffect::None),
                     },
                 )),

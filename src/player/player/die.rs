@@ -20,8 +20,7 @@ impl Player {
             }
         };
 
-        let spawn_map = character.get_spawn_map();
-        let spawn_coords = character.get_spawn_coords();
+        let (spawn_map, spawn_coords) = character.get_respawn_location();
 
         // The respawn warp leaves the death map, not the internal map 0
         // (Packets.cpp:8272-8300, 8379).

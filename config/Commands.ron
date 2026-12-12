@@ -182,7 +182,7 @@
             alias: "g",
             description: "Toggle global chat on/off",
             usage: "$global",
-            admin_level: "GameMaster",
+            admin_level: "Guardian",
             args: [],
         ),
         (
@@ -190,7 +190,7 @@
             alias: "q",
             description: "Cause an earthquake for all players",
             usage: "$quake magnitude",
-            admin_level: "GameMaster",
+            admin_level: "Guardian",
             args: [
                 (
                     name: "magnitude",
@@ -242,7 +242,7 @@
             alias: "remap",
             description: "Reloads a map file",
             usage: "$remap",
-            admin_level: "HighGameMaster",
+            admin_level: "GameMaster",
             args: [],
         ),
         (

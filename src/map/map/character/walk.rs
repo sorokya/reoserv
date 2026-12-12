@@ -56,7 +56,7 @@ impl Map {
 
         let admin_level = i32::from(admin_level);
 
-        if action == PacketAction::Admin && admin_level < i32::from(AdminLevel::GameMaster) {
+        if action == PacketAction::Admin && admin_level < i32::from(AdminLevel::Guardian) {
             return;
         }
 
@@ -115,7 +115,7 @@ impl Map {
         }
 
         let can_pass_blocks =
-            action == PacketAction::Admin && admin_level >= i32::from(AdminLevel::GameMaster);
+            action == PacketAction::Admin && admin_level >= i32::from(AdminLevel::Guardian);
 
         // .. an npc in the way blocks a normal step
         if action == PacketAction::Player
@@ -135,7 +135,7 @@ impl Map {
                 return;
             }
 
-            if admin_level < i32::from(AdminLevel::Guardian) {
+            if admin_level < i32::from(AdminLevel::LightGuide) {
                 let allowed = match self.characters.get_mut(&player_id) {
                     Some(character) => ghost_pass_allowed(&mut character.last_ghost_pass_at, now),
                     None => return,

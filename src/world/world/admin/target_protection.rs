@@ -7,7 +7,8 @@ use super::super::World;
 /// Message shown to an admin whose moderation command targets a protected player.
 ///
 /// Ports the original's checks: an admin may not target themself, a player below
-/// `protected_min_level`, or another admin above `LightGuide`.
+/// `protected_min_level`, or another admin above the original's `LightGuide`
+/// (eolib's `Spy`).
 pub(super) fn target_refusal_message(
     admin_id: i32,
     target_id: i32,
@@ -32,7 +33,7 @@ pub(super) fn target_refusal_message(
         ));
     }
 
-    if i32::from(target_admin_level) > i32::from(AdminLevel::LightGuide) {
+    if i32::from(target_admin_level) > i32::from(AdminLevel::Spy) {
         return Some(format!(
             "Action denied: {} is an admin, and is protected against admin actions.",
             target_name
@@ -138,21 +139,21 @@ mod tests {
     }
 
     #[test]
-    fn denies_targets_that_are_admins_above_light_guide() {
+    fn denies_targets_that_are_admins_above_spy() {
         assert_eq!(
-            target_refusal_message(1, 2, "bob", 10, AdminLevel::GameMaster, 5, false).as_deref(),
+            target_refusal_message(1, 2, "bob", 10, AdminLevel::LightGuide, 5, false).as_deref(),
             Some("Action denied: bob is an admin, and is protected against admin actions.")
         );
     }
 
     #[test]
-    fn allows_regular_targets_and_light_guides() {
+    fn allows_regular_targets_and_spies() {
         assert_eq!(
             target_refusal_message(1, 2, "bob", 5, AdminLevel::Player, 5, false),
             None
         );
         assert_eq!(
-            target_refusal_message(1, 2, "bob", 5, AdminLevel::LightGuide, 5, false),
+            target_refusal_message(1, 2, "bob", 5, AdminLevel::Spy, 5, false),
             None
         );
     }

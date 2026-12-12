@@ -145,6 +145,28 @@ impl Character {
                 character.spells = spells;
                 character.quests = quest_progress;
                 character.auto_pickup_items = auto_pickup;
+
+                // Characters created before the base stat columns existed have a zero base.
+                // Replay the original's deterministic level-ups and persist the result.
+                if character.base_hp == 0 {
+                    let (base_hp, base_tp, base_sp) =
+                        Character::base_stats_for_level(character.level);
+                    character.base_hp = base_hp;
+                    character.base_tp = base_tp;
+                    character.base_sp = base_sp;
+
+                    db.execute(&insert_params(
+                        include_str!("../sql/update_character_base_stats.sql"),
+                        &[
+                            ("character_id", &character.id),
+                            ("base_hp", &base_hp),
+                            ("base_tp", &base_tp),
+                            ("base_sp", &base_sp),
+                        ],
+                    ))
+                    .await?;
+                }
+
                 Ok(character)
             }
             None => Err(anyhow::anyhow!("Failed to parse character ID: {} data", id)),
@@ -188,26 +210,29 @@ impl Character {
             experience: row.get_int(32)?,
             hp: row.get_int(33)?,
             tp: row.get_int(34)?,
-            base_strength: row.get_int(35)?,
-            base_intelligence: row.get_int(36)?,
-            base_wisdom: row.get_int(37)?,
-            base_agility: row.get_int(38)?,
-            base_constitution: row.get_int(39)?,
-            base_charisma: row.get_int(40)?,
-            stat_points: row.get_int(41)?,
-            skill_points: row.get_int(42)?,
-            karma: row.get_int(43)?,
-            usage: row.get_int(44)?,
-            map_id: row.get_int(45)?,
+            base_hp: row.get_int(35)?,
+            base_tp: row.get_int(36)?,
+            base_sp: row.get_int(37)?,
+            base_strength: row.get_int(38)?,
+            base_intelligence: row.get_int(39)?,
+            base_wisdom: row.get_int(40)?,
+            base_agility: row.get_int(41)?,
+            base_constitution: row.get_int(42)?,
+            base_charisma: row.get_int(43)?,
+            stat_points: row.get_int(44)?,
+            skill_points: row.get_int(45)?,
+            karma: row.get_int(46)?,
+            usage: row.get_int(47)?,
+            map_id: row.get_int(48)?,
             coords: Coords {
-                x: row.get_int(46)?,
-                y: row.get_int(47)?,
+                x: row.get_int(49)?,
+                y: row.get_int(50)?,
             },
-            direction: Direction::from(row.get_int(48)?),
-            sit_state: SitState::from(row.get_int(49)?),
-            hidden: row.get_int(50)? == 1,
-            guild_name: row.get_string(51),
-            guild_tag: row.get_string(52),
+            direction: Direction::from(row.get_int(51)?),
+            sit_state: SitState::from(row.get_int(52)?),
+            hidden: row.get_int(53)? == 1,
+            guild_name: row.get_string(54),
+            guild_tag: row.get_string(55),
             warp_suck_ticks: SETTINGS.load().world.warp_suck_rate,
             ..Default::default()
         })

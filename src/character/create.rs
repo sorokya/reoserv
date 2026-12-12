@@ -37,6 +37,9 @@ impl Character {
                     ("y", &SETTINGS.load().new_character.spawn_y),
                     ("direction", &SETTINGS.load().new_character.spawn_direction),
                     ("admin_level", &i32::from(admin_level)),
+                    ("base_hp", &self.base_hp),
+                    ("base_tp", &self.base_tp),
+                    ("base_sp", &self.base_sp),
                 ],
             ))
             .await?

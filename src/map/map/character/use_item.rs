@@ -172,7 +172,7 @@ impl Map {
             }
             ItemType::ExpReward => {
                 packet.item_type = ItemType::ExpReward;
-                let leveled_up = character.add_experience(item.spec1);
+                let leveled_up = character.add_experience(&mut self.rng, item.spec1);
                 packet.item_type_data = Some(ItemReplyServerPacketItemTypeData::ExpReward(
                     ItemReplyServerPacketItemTypeDataExpReward {
                         experience: character.experience,

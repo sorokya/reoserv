@@ -7,7 +7,7 @@ impl Map {
         match self.characters.get_mut(&player_id) {
             Some(character) => {
                 let experience = experience * SETTINGS.load().world.exp_multiplier;
-                let leveled_up = character.add_experience(experience);
+                let leveled_up = character.add_experience(&mut self.rng, experience);
                 (
                     leveled_up,
                     character.level,

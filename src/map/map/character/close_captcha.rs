@@ -18,7 +18,7 @@ impl Map {
             return;
         }
 
-        let leveled_up = character.add_experience(experience);
+        let leveled_up = character.add_experience(&mut self.rng, experience);
         character.captcha_open = false;
 
         let character = match self.characters.get(&player_id) {

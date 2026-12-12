@@ -75,6 +75,9 @@ pub struct Character {
     pub tp: i32,
     pub max_tp: i32,
     pub max_sp: i32,
+    pub base_hp: i32,
+    pub base_tp: i32,
+    pub base_sp: i32,
     pub weight: i32,
     pub max_weight: i32,
     pub base_strength: i32,
@@ -152,6 +155,9 @@ impl Character {
             hair_color: create.hair_color,
             skin: create.skin,
             name: create.name.to_lowercase(),
+            base_hp: 10,
+            base_tp: 10,
+            base_sp: 20,
             ..Default::default()
         }
     }
@@ -319,7 +325,34 @@ impl Character {
         }
     }
 
-    pub fn add_experience(&mut self, experience: i32) -> bool {
+    /// Replays the original's per-level base HP/TP/SP growth from level 1 to `level`.
+    ///
+    /// The original drew one of each level's points with `random(2)`; the importer uses
+    /// `1` on even levels as a deterministic stand-in, so existing characters are
+    /// backfilled the same way.
+    pub fn base_stats_for_level(level: i32) -> (i32, i32, i32) {
+        let mut base_hp = 10;
+        let mut base_tp = 10;
+        let mut base_sp = 20;
+
+        for level in 1..=level {
+            let random_part = if level % 2 == 0 { 1 } else { 0 };
+            base_hp = cmp::min(64000, base_hp + 2 + random_part + level / 10);
+            base_tp = cmp::min(64000, base_tp + 2 + random_part);
+            base_sp = cmp::min(64000, base_sp + 1 + level / 20);
+        }
+
+        (base_hp, base_tp, base_sp)
+    }
+
+    /// Grows the base HP/TP/SP by one level, using the given `random(2)` results.
+    fn grow_base_stats(&mut self, level: i32, hp_roll: i32, tp_roll: i32) {
+        self.base_hp = cmp::min(64000, self.base_hp + 2 + hp_roll + level / 10);
+        self.base_tp = cmp::min(64000, self.base_tp + 2 + tp_roll);
+        self.base_sp = cmp::min(64000, self.base_sp + 1 + level / 20);
+    }
+
+    pub fn add_experience(&mut self, rng: &mut Rng, experience: i32) -> bool {
         self.experience += experience;
 
         let mut leveled_up = false;
@@ -330,6 +363,12 @@ impl Character {
             self.level += 1;
             self.stat_points += SETTINGS.load().world.stat_points_per_level;
             self.skill_points += SETTINGS.load().world.skill_points_per_level;
+
+            // The original draws a separate `random(2)` for HP and TP, which yields 0 or 1.
+            let hp_roll = rng.rand_range(0..1) as i32;
+            let tp_roll = rng.rand_range(0..1) as i32;
+            self.grow_base_stats(self.level, hp_roll, tp_roll);
+
             leveled_up = true;
         }
 
@@ -633,6 +672,75 @@ impl Character {
                 progress.state = next_state as i32;
                 self.do_quest_actions(quest_id);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Character;
+
+    #[test]
+    fn base_growth_matches_original_per_level() {
+        let mut character = Character {
+            base_hp: 10,
+            base_tp: 10,
+            base_sp: 20,
+            ..Default::default()
+        };
+
+        // A level's growth uses the new level: 2 + random(2) + level / 10 for HP,
+        // 2 + random(2) for TP and 1 + level / 20 for SP.
+        character.grow_base_stats(1, 0, 0);
+        assert_eq!(
+            (character.base_hp, character.base_tp, character.base_sp),
+            (12, 12, 21)
+        );
+
+        character.grow_base_stats(2, 1, 1);
+        assert_eq!(
+            (character.base_hp, character.base_tp, character.base_sp),
+            (15, 15, 22)
+        );
+
+        character.grow_base_stats(10, 0, 0);
+        assert_eq!(
+            (character.base_hp, character.base_tp, character.base_sp),
+            (18, 17, 23)
+        );
+
+        character.grow_base_stats(20, 1, 1);
+        assert_eq!(
+            (character.base_hp, character.base_tp, character.base_sp),
+            (23, 20, 25)
+        );
+
+        character.grow_base_stats(100, 0, 1);
+        assert_eq!(
+            (character.base_hp, character.base_tp, character.base_sp),
+            (35, 23, 31)
+        );
+    }
+
+    #[test]
+    fn backfilled_base_stats_replay_levels() {
+        // Starting values and the importer's deterministic replay: r = 1 on even levels.
+        let cases = [
+            (0, (10, 10, 20)),
+            (1, (12, 12, 21)),
+            (2, (15, 15, 22)),
+            (10, (36, 35, 30)),
+            (20, (72, 60, 41)),
+            (50, (240, 135, 112)),
+            (100, (720, 260, 325)),
+        ];
+
+        for (level, expected) in cases {
+            assert_eq!(
+                Character::base_stats_for_level(level),
+                expected,
+                "level {level}"
+            );
         }
     }
 }

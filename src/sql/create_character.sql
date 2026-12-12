@@ -10,7 +10,10 @@ INSERT INTO `characters` (
     `x`,
     `y`,
     `direction`,
-    `admin_level`
+    `admin_level`,
+    `base_hp`,
+    `base_tp`,
+    `base_sp`
 ) VALUES (
 	:account_id,
     :name,
@@ -23,5 +26,8 @@ INSERT INTO `characters` (
     :x,
     :y,
     :direction,
-    :admin_level
+    :admin_level,
+    :base_hp,
+    :base_tp,
+    :base_sp
 );

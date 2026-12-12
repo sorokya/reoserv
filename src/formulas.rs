@@ -29,13 +29,13 @@ pub struct Formulas {
 }
 
 fn default_formulas_hp() -> String {
-    "10.0 + (2.5 * level) + (2.5 * con)".to_string()
+    "base_hp + floor((level + 10.0) / 10.0) * con * 1.25".to_string()
 }
 fn default_formulas_tp() -> String {
-    "10.0 + (2.5 * level) + (2.5 * int) + (1.5 * wis)".to_string()
+    "base_tp + floor(floor((level + 10.0) / 10.0) * int * 1.25) + floor(floor((level + 10.0) / 10.0) * wis * 0.75)".to_string()
 }
 fn default_formulas_sp() -> String {
-    "20.0 + (2.0 * level)".to_string()
+    "base_sp + 2.0 * floor((level + 10.0) / 10.0) * floor((con + 1.0) / 3.0)".to_string()
 }
 fn default_formulas_max_weight() -> String {
     "70.0 + str".to_string()

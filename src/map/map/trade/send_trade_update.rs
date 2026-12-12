@@ -31,10 +31,13 @@ impl Map {
         let your_items = character.trade_items.to_owned();
 
         tokio::spawn(async move {
-            let partner_accepted = partner
-                .is_trade_accepted()
-                .await
-                .expect("Failed to check if trade accepted. Timeout");
+            let partner_accepted = match partner.is_trade_accepted().await {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!("Failed to check if trade accepted: {}", e);
+                    return;
+                }
+            };
 
             player.send(
                 PacketAction::Reply,

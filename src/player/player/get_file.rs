@@ -86,6 +86,14 @@ impl Player {
                     }
                 };
 
+                let map_content = match map.serialize().await {
+                    Ok(content) => content.to_vec(),
+                    Err(e) => {
+                        self.close(format!("Failed to serialize map: {}", e)).await;
+                        return false;
+                    }
+                };
+
                 reply.reply_code = if warp {
                     InitReply::WarpMap
                 } else {
@@ -96,11 +104,7 @@ impl Player {
                     InitInitServerPacketReplyCodeData::WarpMap(
                         InitInitServerPacketReplyCodeDataWarpMap {
                             map_file: MapFile {
-                                content: map
-                                    .serialize()
-                                    .await
-                                    .expect("Failed to serialize map. Timeout")
-                                    .to_vec(),
+                                content: map_content.clone(),
                             },
                         },
                     )
@@ -108,11 +112,7 @@ impl Player {
                     InitInitServerPacketReplyCodeData::FileEmf(
                         InitInitServerPacketReplyCodeDataFileEmf {
                             map_file: MapFile {
-                                content: map
-                                    .serialize()
-                                    .await
-                                    .expect("Failed to serialize map. Timeout")
-                                    .to_vec(),
+                                content: map_content,
                             },
                         },
                     )

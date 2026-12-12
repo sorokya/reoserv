@@ -34,14 +34,15 @@ impl Map {
         let your_player_name = character.name.to_owned();
 
         tokio::spawn(async move {
-            let target_player_interact_player_id = match target_player
-                .get_interact_player_id()
-                .await
-                .expect("Failed to get interact player id. Timeout")
-            {
-                Some(player_id) => player_id,
-                None => return,
-            };
+            let target_player_interact_player_id =
+                match target_player.get_interact_player_id().await {
+                    Ok(Some(player_id)) => player_id,
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("Failed to get interact player id: {}", e);
+                        return;
+                    }
+                };
 
             if target_player_interact_player_id != player_id {
                 return;

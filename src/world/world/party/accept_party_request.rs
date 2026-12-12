@@ -16,11 +16,15 @@ impl World {
             None => return,
         };
 
-        match player
-            .get_party_request()
-            .await
-            .expect("Failed to get party request. Timeout")
-        {
+        let party_request = match player.get_party_request().await {
+            Ok(party_request) => party_request,
+            Err(e) => {
+                tracing::warn!("Failed to get party request: {}", e);
+                return;
+            }
+        };
+
+        match party_request {
             PartyRequest::Invite(actual_player_id) => {
                 if request_type != PartyRequestType::Invite || actual_player_id != target_player_id
                 {

@@ -17,21 +17,34 @@ impl Player {
             return true;
         }
 
-        let player = match self
-            .world
-            .get_player(self.id)
-            .await
-            .expect("Failed to get player. Timeout")
-        {
-            Some(player) => player,
-            None => return false,
+        let player = match self.world.get_player(self.id).await {
+            Ok(Some(player)) => player,
+            Ok(None) => return false,
+            Err(e) => {
+                tracing::warn!("Failed to get player: {}", e);
+                return false;
+            }
         };
 
-        let player_count = self
-            .world
-            .get_player_count()
-            .await
-            .expect("Failed to get player count. Timeout");
+        let player_count = match self.world.get_player_count().await {
+            Ok(player_count) => player_count,
+            Err(e) => {
+                tracing::warn!("Failed to get player count: {}", e);
+                let _ = self
+                    .bus
+                    .send(
+                        PacketAction::Reply,
+                        PacketFamily::Welcome,
+                        WelcomeReplyServerPacket {
+                            welcome_code: WelcomeCode::ServerBusy,
+                            welcome_code_data: None,
+                        },
+                    )
+                    .await;
+
+                return true;
+            }
+        };
         if player_count >= SETTINGS.load().server.max_players {
             let _ = self
                 .bus

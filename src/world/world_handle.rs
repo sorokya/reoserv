@@ -69,9 +69,7 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to add connection. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to add connection. Channel closed".to_string())
     }
 
@@ -86,11 +84,7 @@ impl WorldHandle {
             player,
             respond_to: tx,
         });
-        timeout(Duration::from_secs(5), rx)
-            .await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to add player. Timeout".into()
-            })?
+        rx.await
             .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
                 "Failed to add player. Channel closed".into()
             })?;
@@ -174,11 +168,7 @@ impl WorldHandle {
             character_name: character_name.clone(),
             guild_tag: guild_tag.clone(),
         });
-        timeout(Duration::from_secs(5), rx)
-            .await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to drop player. Timeout".into()
-            })?
+        rx.await
             .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
                 "Failed to drop player. Channel closed".into()
             })?;
@@ -209,10 +199,9 @@ impl WorldHandle {
             name: name.to_owned(),
             respond_to: tx,
         });
-        match timeout(Duration::from_secs(5), rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("Failed to get character by name. Channel closed".into()),
-            Err(_) => Err("Failed to get character by name. Timeout".into()),
+        match rx.await {
+            Ok(result) => result,
+            Err(_) => Err("Failed to get character by name. Channel closed".into()),
         }
     }
 
@@ -225,10 +214,9 @@ impl WorldHandle {
             map_id,
             respond_to: tx,
         });
-        match timeout(Duration::from_secs(5), rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("Failed to get map. Channel closed".into()),
-            Err(_) => Err("Failed to get map. Timeout".into()),
+        match rx.await {
+            Ok(result) => result,
+            Err(_) => Err("Failed to get map. Channel closed".into()),
         }
     }
 
@@ -237,19 +225,16 @@ impl WorldHandle {
     ) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetNextPlayerId { respond_to: tx });
-        match timeout(Duration::from_secs(1), rx).await {
-            Ok(Ok(id)) => Ok(id),
-            Ok(Err(_)) => Err("Failed to get next player id. Channel closed".into()),
-            Err(_) => Err("Failed to get next player id. Timeout".into()),
+        match rx.await {
+            Ok(id) => Ok(id),
+            Err(_) => Err("Failed to get next player id. Channel closed".into()),
         }
     }
 
     pub async fn get_connection_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetConnectionCount { respond_to: tx });
-        timeout(Duration::from_secs(5), rx)
-            .await
-            .map_err(|_| "Failed to get connection count. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get connection count. Channel closed".to_string())
     }
 
@@ -259,9 +244,7 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get IP connection count. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get IP connection count. Channel closed".to_string())
     }
 
@@ -271,18 +254,14 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get IP last connect. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get IP last connect. Channel closed".to_string())
     }
 
     pub async fn get_start_time(&self) -> Result<i64, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetStartTime { respond_to: tx });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get start time. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get start time. Channel closed".to_string())
     }
 
@@ -292,18 +271,14 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get player. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get player. Channel closed".to_string())
     }
 
     pub async fn get_player_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerCount { respond_to: tx });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get player count. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get player count. Channel closed".to_string())
     }
 
@@ -313,9 +288,7 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to get player party. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to get player party. Channel closed".to_string())
     }
 
@@ -325,9 +298,7 @@ impl WorldHandle {
             account_id,
             respond_to: tx,
         });
-        timeout(Duration::from_secs(1), rx)
-            .await
-            .map_err(|_| "Failed to check if logged in. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to check if logged in. Channel closed".to_string())
     }
 
@@ -352,9 +323,7 @@ impl WorldHandle {
             world: self.clone(),
             respond_to: tx,
         });
-        timeout(Duration::from_secs(5), rx)
-            .await
-            .map_err(|_| "Failed to load maps. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to load maps. Channel closed".to_string())
     }
 

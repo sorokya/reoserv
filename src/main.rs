@@ -150,7 +150,7 @@ async fn main() -> anyhow::Result<()> {
                 SETTINGS.load().database.port,
                 SETTINGS.load().database.name
             );
-            let conn = mysql_async::Conn::from_url(&url).await.unwrap();
+            let conn = mysql_async::Conn::from_url(&url).await?;
             Connection::Mysql(crate::db::MysqlConnection { conn, url })
         }
         "sqlite" => Connection::Sqlite(
@@ -193,10 +193,9 @@ async fn main() -> anyhow::Result<()> {
     let world = WorldHandle::new(db.clone());
     {
         let world = world.clone();
-        world
-            .load_maps()
-            .await
-            .expect("Failed to load maps. Timeout");
+        if let Err(e) = world.load_maps().await {
+            anyhow::bail!("Failed to load maps: {}", e);
+        }
     }
 
     let mut tick_interval = time::interval(Duration::from_millis(
@@ -270,14 +269,23 @@ async fn main() -> anyhow::Result<()> {
     let server_db = db.clone();
     tokio::spawn(async move {
         while server_world.is_alive {
-            let (socket, addr) = tcp_listener.accept().await.unwrap();
+            let (socket, addr) = match tcp_listener.accept().await {
+                Ok(connection) => connection,
+                Err(e) => {
+                    tracing::error!("Failed to accept connection: {}", e);
+                    continue;
+                }
+            };
             let ip = addr.ip().to_string();
             let now = Utc::now();
 
-            let player_count = server_world
-                .get_connection_count()
-                .await
-                .expect("Failed to get connection count. Timeout");
+            let player_count = match server_world.get_connection_count().await {
+                Ok(player_count) => player_count,
+                Err(e) => {
+                    tracing::warn!("Failed to get connection count: {}", e);
+                    continue;
+                }
+            };
             if player_count >= SETTINGS.load().server.max_connections {
                 tracing::warn!("{} has been disconnected because the server is full", addr);
                 continue;
@@ -307,10 +315,13 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
 
-            let num_of_connections = server_world
-                .get_ip_connection_count(&ip)
-                .await
-                .expect("Failed to get IP connection count. Timeout");
+            let num_of_connections = match server_world.get_ip_connection_count(&ip).await {
+                Ok(num_of_connections) => num_of_connections,
+                Err(e) => {
+                    tracing::warn!("Failed to get IP connection count: {}", e);
+                    continue;
+                }
+            };
             if SETTINGS.load().server.max_connections_per_ip != 0
                 && num_of_connections >= SETTINGS.load().server.max_connections_per_ip
             {
@@ -323,36 +334,50 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
 
-            server_world
-                .add_connection(&ip)
-                .await
-                .expect("Failed to add connection. Timeout");
+            if let Err(e) = server_world.add_connection(&ip).await {
+                tracing::warn!("Failed to add connection: {}", e);
+                continue;
+            }
 
-            let player_id = server_world
-                .get_next_player_id()
-                .await
-                .expect("Failed to get next player id. Timeout");
+            let player_id = match server_world.get_next_player_id().await {
+                Ok(player_id) => player_id,
+                Err(e) => {
+                    tracing::warn!("Failed to get next player id: {}", e);
+                    let _ = server_world.drop_player(0, ip, 0, &None, &None).await;
+                    continue;
+                }
+            };
 
             let player = PlayerHandle::new(
                 player_id,
                 Socket::Standard(socket),
-                ip,
+                ip.clone(),
                 now,
                 server_world.clone(),
                 server_db.clone(),
             );
-            server_world
-                .add_player(player_id, player)
-                .await
-                .expect("Failed to add player. Timeout");
+            let player_handle = player.clone();
+            if let Err(e) = server_world.add_player(player_id, player).await {
+                tracing::warn!("Failed to add player: {}", e);
+                player_handle.close("Failed to add player".to_string());
+                let _ = server_world
+                    .drop_player(player_id, ip, 0, &None, &None)
+                    .await;
+                continue;
+            }
+
+            let connection_count = match server_world.get_connection_count().await {
+                Ok(count) => count,
+                Err(e) => {
+                    tracing::warn!("Failed to get connection count: {}", e);
+                    continue;
+                }
+            };
 
             tracing::info!(
                 "connection accepted ({}) {}/{}",
                 addr,
-                server_world
-                    .get_connection_count()
-                    .await
-                    .expect("Failed to get connection count. Timeout"),
+                connection_count,
                 SETTINGS.load().server.max_connections
             );
         }
@@ -362,7 +387,13 @@ async fn main() -> anyhow::Result<()> {
         let mut websocket_world = world.clone();
         tokio::spawn(async move {
             while websocket_world.is_alive {
-                let (socket, addr) = websocket_listener.accept().await.unwrap();
+                let (socket, addr) = match websocket_listener.accept().await {
+                    Ok(connection) => connection,
+                    Err(e) => {
+                        tracing::error!("Failed to accept websocket connection: {}", e);
+                        continue;
+                    }
+                };
                 let websocket = match accept_async(socket).await {
                     Ok(ws) => ws,
                     Err(e) => {
@@ -374,10 +405,13 @@ async fn main() -> anyhow::Result<()> {
                 let ip = addr.ip().to_string();
                 let now = Utc::now();
 
-                let player_count = websocket_world
-                    .get_connection_count()
-                    .await
-                    .expect("Failed to get connection count. Timeout");
+                let player_count = match websocket_world.get_connection_count().await {
+                    Ok(player_count) => player_count,
+                    Err(e) => {
+                        tracing::warn!("Failed to get connection count: {}", e);
+                        continue;
+                    }
+                };
                 if player_count >= SETTINGS.load().server.max_connections {
                     tracing::warn!("{} has been disconnected because the server is full", addr);
                     continue;
@@ -407,10 +441,13 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
 
-                let num_of_connections = websocket_world
-                    .get_ip_connection_count(&ip)
-                    .await
-                    .expect("Failed to get IP connection count. Timeout");
+                let num_of_connections = match websocket_world.get_ip_connection_count(&ip).await {
+                    Ok(num_of_connections) => num_of_connections,
+                    Err(e) => {
+                        tracing::warn!("Failed to get IP connection count: {}", e);
+                        continue;
+                    }
+                };
                 if SETTINGS.load().server.max_connections_per_ip != 0
                     && num_of_connections >= SETTINGS.load().server.max_connections_per_ip
                 {
@@ -423,36 +460,50 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
 
-                websocket_world
-                    .add_connection(&ip)
-                    .await
-                    .expect("Failed to add connection. Timeout");
+                if let Err(e) = websocket_world.add_connection(&ip).await {
+                    tracing::warn!("Failed to add connection: {}", e);
+                    continue;
+                }
 
-                let player_id = websocket_world
-                    .get_next_player_id()
-                    .await
-                    .expect("Failed to get next player id. Timeout");
+                let player_id = match websocket_world.get_next_player_id().await {
+                    Ok(player_id) => player_id,
+                    Err(e) => {
+                        tracing::warn!("Failed to get next player id: {}", e);
+                        let _ = websocket_world.drop_player(0, ip, 0, &None, &None).await;
+                        continue;
+                    }
+                };
 
                 let player = PlayerHandle::new(
                     player_id,
                     Socket::Web(websocket),
-                    ip,
+                    ip.clone(),
                     now,
                     websocket_world.clone(),
                     db.clone(),
                 );
-                websocket_world
-                    .add_player(player_id, player)
-                    .await
-                    .expect("Failed to add player. Timeout");
+                let player_handle = player.clone();
+                if let Err(e) = websocket_world.add_player(player_id, player).await {
+                    tracing::warn!("Failed to add player: {}", e);
+                    player_handle.close("Failed to add player".to_string());
+                    let _ = websocket_world
+                        .drop_player(player_id, ip, 0, &None, &None)
+                        .await;
+                    continue;
+                }
+
+                let connection_count = match websocket_world.get_connection_count().await {
+                    Ok(count) => count,
+                    Err(e) => {
+                        tracing::warn!("Failed to get connection count: {}", e);
+                        continue;
+                    }
+                };
 
                 tracing::info!(
                     "websocket connection accepted ({}) {}/{}",
                     addr,
-                    websocket_world
-                        .get_connection_count()
-                        .await
-                        .expect("Failed to get connection count. Timeout"),
+                    connection_count,
                     SETTINGS.load().server.max_connections
                 );
             }

@@ -58,28 +58,16 @@ impl Player {
             return;
         }
 
-        let player_count = self
-            .world
-            .get_player_count()
-            .await
-            .expect("Failed to get player count. Timeout");
+        let player_count = match self.world.get_player_count().await {
+            Ok(player_count) => player_count,
+            Err(e) => {
+                tracing::warn!("Failed to get player count: {}", e);
+                self.reply_busy().await;
+                return;
+            }
+        };
         if player_count >= SETTINGS.load().server.max_players {
-            let _ = self
-                .bus
-                .send(
-                    PacketAction::Reply,
-                    PacketFamily::Login,
-                    LoginReplyServerPacket {
-                        reply_code: LoginReply::Busy,
-                        reply_code_data: Some(LoginReplyServerPacketReplyCodeData::Busy(
-                            LoginReplyServerPacketReplyCodeDataBusy::new(),
-                        )),
-                    },
-                )
-                .await;
-
-            self.close("Server busy".to_string()).await;
-
+            self.reply_busy().await;
             return;
         }
 
@@ -163,11 +151,14 @@ impl Player {
         let username: String = row.get_string(1).unwrap();
         let password_hash: String = row.get_string(2).unwrap();
         let account_id: i32 = row.get_int(0).unwrap();
-        let logged_in = self
-            .world
-            .is_logged_in(account_id)
-            .await
-            .expect("Failed to check if logged in. Timeout");
+        let logged_in = match self.world.is_logged_in(account_id).await {
+            Ok(logged_in) => logged_in,
+            Err(e) => {
+                tracing::warn!("Failed to check if logged in: {}", e);
+                self.reply_busy().await;
+                return;
+            }
+        };
 
         self.world.add_pending_login(account_id);
 
@@ -539,11 +530,14 @@ impl Player {
                 }
 
                 let account_id = row.get_int(0).unwrap();
-                let logged_in = self
-                    .world
-                    .is_logged_in(account_id)
-                    .await
-                    .expect("Failed to check if logged in. Timeout");
+                let logged_in = match self.world.is_logged_in(account_id).await {
+                    Ok(logged_in) => logged_in,
+                    Err(e) => {
+                        tracing::warn!("Failed to check if logged in: {}", e);
+                        self.reply_busy().await;
+                        return;
+                    }
+                };
                 if logged_in {
                     self.world.remove_pending_login(account_id);
                     let _ = self
@@ -583,6 +577,24 @@ impl Player {
                     .await;
             }
         }
+    }
+
+    async fn reply_busy(&mut self) {
+        let _ = self
+            .bus
+            .send(
+                PacketAction::Reply,
+                PacketFamily::Login,
+                LoginReplyServerPacket {
+                    reply_code: LoginReply::Busy,
+                    reply_code_data: Some(LoginReplyServerPacketReplyCodeData::Busy(
+                        LoginReplyServerPacketReplyCodeDataBusy::new(),
+                    )),
+                },
+            )
+            .await;
+
+        self.close("Server busy".to_string()).await;
     }
 
     pub async fn handle_login(&mut self, action: PacketAction, reader: EoReader) {

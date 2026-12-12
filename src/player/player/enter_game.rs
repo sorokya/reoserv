@@ -62,14 +62,23 @@ impl Player {
 
         character.is_deep = is_deep(&self.version);
 
-        map.enter(Box::new(character), None)
-            .await
-            .expect("Failed to enter map. Timeout");
+        if let Err(e) = map.enter(Box::new(character.clone()), None).await {
+            self.character = Some(character);
+            self.map = Some(map);
+            self.close(format!("Failed to enter map: {}", e)).await;
+            return false;
+        }
 
-        let nearby_info = map
-            .get_nearby_info(self.id)
-            .await
-            .expect("Failed to get nearby info. Timeout");
+        let nearby_info = match map.get_nearby_info(self.id).await {
+            Ok(nearby_info) => nearby_info,
+            Err(e) => {
+                self.character = Some(character);
+                self.map = Some(map);
+                self.close(format!("Failed to get nearby info: {}", e))
+                    .await;
+                return false;
+            }
+        };
 
         let _ = self
             .bus
@@ -98,7 +107,10 @@ async fn get_news() -> [String; 9] {
     match tokio::fs::File::open(Path::new("data/news.txt")).await {
         Ok(mut file) => {
             let mut buf: Vec<u8> = Vec::new();
-            file.read_to_end(&mut buf).await.unwrap();
+            if let Err(e) = file.read_to_end(&mut buf).await {
+                tracing::error!("Failed to read data/news.txt: {}", e);
+                return Default::default();
+            }
             let cursor = Cursor::new(buf);
             let mut lines = cursor.lines();
             let mut news = [

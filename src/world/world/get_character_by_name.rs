@@ -29,8 +29,7 @@ impl World {
 
         let player = player.unwrap();
 
-        // Safe to assume this will work if we got this far
-        let character = player.get_character().await.unwrap();
+        let character = player.get_character().await?;
         Ok(character)
     }
 }

@@ -38,11 +38,13 @@ impl Map {
         player.set_trade_accepted(true);
 
         tokio::spawn(async move {
-            if partner
-                .is_trade_accepted()
-                .await
-                .expect("Failed to check if trade accepted. Timeout")
-            {
+            if match partner.is_trade_accepted().await {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!("Failed to check if trade accepted: {}", e);
+                    return;
+                }
+            } {
                 let map = match partner.get_map().await {
                     Ok(map) => map,
                     Err(e) => {

@@ -85,13 +85,13 @@ impl Player {
         self.guild_create_members = Vec::with_capacity(SETTINGS.load().guild.min_players);
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let player = match &character.player {
@@ -105,13 +105,13 @@ impl Player {
                 return;
             }
 
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             let npc_db = NPC_DB.load();
@@ -138,10 +138,14 @@ impl Player {
             if SETTINGS.load().guild.min_players == 1 {
                 player.send_guild_reply(GuildReply::CreateAddConfirm);
             } else {
-                let player_count = map
-                    .get_player_count(|c| c.guild_tag.is_none())
-                    .await
-                    .expect("Failed to get player count. Timeout");
+                let player_count = match map.get_player_count(|c| c.guild_tag.is_none()).await {
+                    Ok(player_count) => player_count,
+                    Err(e) => {
+                        tracing::warn!("Failed to get player count: {}", e);
+                        player.send_guild_reply(GuildReply::NoCandidates);
+                        return;
+                    }
+                };
                 if player_count < SETTINGS.load().guild.min_players {
                     player.send_guild_reply(GuildReply::NoCandidates);
                     return;
@@ -207,13 +211,13 @@ impl Player {
         self.guild_create_members.clear();
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let player = match &character.player {
@@ -311,13 +315,13 @@ impl Player {
         let db = self.db.clone();
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(recruiter_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(recruiter_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let tag = match character.guild_tag {
@@ -401,13 +405,13 @@ impl Player {
         let world = self.world.clone();
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let player = match &character.player {
@@ -486,13 +490,13 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             let npc_db = NPC_DB.load();
@@ -505,13 +509,13 @@ impl Player {
                 return;
             }
 
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let player = match &character.player {
@@ -645,13 +649,13 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             match NPC_DB.load().npcs.get(npc_id as usize - 1) {
@@ -663,13 +667,13 @@ impl Player {
                 None => return,
             };
 
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => {
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => {
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
                     return;
                 }
             };
@@ -750,13 +754,13 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             match NPC_DB.load().npcs.get(npc_id as usize - 1) {
@@ -768,13 +772,13 @@ impl Player {
                 None => return,
             };
 
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => {
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => {
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
                     return;
                 }
             };
@@ -872,25 +876,25 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let player = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => match &character.player {
+            let player = match map.get_character(player_id).await {
+                Ok(Some(character)) => match &character.player {
                     Some(player) => player.to_owned(),
                     None => return,
                 },
-                None => return,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             let npc_db = NPC_DB.load();
@@ -1004,25 +1008,25 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let player = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => match &character.player {
+            let player = match map.get_character(player_id).await {
+                Ok(Some(character)) => match &character.player {
                     Some(player) => player.to_owned(),
                     None => return,
                 },
-                None => return,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             let npc_db = NPC_DB.load();
@@ -1097,13 +1101,13 @@ impl Player {
         let db = self.db.clone();
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let player = match &character.player {
@@ -1192,13 +1196,13 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let npc_id = match map
-                .get_npc_id_for_index(npc_index)
-                .await
-                .expect("Failed to get NPC id for index. Timeout")
-            {
-                Some(npc_id) => npc_id,
-                None => return,
+            let npc_id = match map.get_npc_id_for_index(npc_index).await {
+                Ok(Some(npc_id)) => npc_id,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get NPC id for index: {}", e);
+                    return;
+                }
             };
 
             match NPC_DB.load().npcs.get(npc_id as usize - 1) {
@@ -1210,13 +1214,13 @@ impl Player {
                 None => return,
             };
 
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => {
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => {
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
                     return;
                 }
             };

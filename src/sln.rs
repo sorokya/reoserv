@@ -46,7 +46,7 @@ pub async fn ping_sln() {
         tracing::error!(
             "Failed to ping SLN: {} {}",
             response.status(),
-            response.text().await.unwrap()
+            response.text().await.unwrap_or_default()
         );
         return;
     }

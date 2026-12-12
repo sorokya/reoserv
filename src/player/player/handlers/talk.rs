@@ -122,25 +122,25 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             if report.message.starts_with('$') && character.admin_level != AdminLevel::Player {
                 let args: Vec<&str> = report.message[1..].split_whitespace().collect();
                 if !args.is_empty() {
-                    let player = match world
-                        .get_player(player_id)
-                        .await
-                        .expect("Failed to get player. Timeout")
-                    {
-                        Some(player) => player,
-                        None => return,
+                    let player = match world.get_player(player_id).await {
+                        Ok(Some(player)) => player,
+                        Ok(None) => return,
+                        Err(e) => {
+                            tracing::warn!("Failed to get player: {}", e);
+                            return;
+                        }
                     };
 
                     handle_command(args.as_slice(), &character, player, world).await;
@@ -151,13 +151,13 @@ impl Player {
             if report.message.starts_with('#') {
                 let args: Vec<&str> = report.message[1..].split_whitespace().collect();
                 if !args.is_empty() {
-                    let player = match world
-                        .get_player(player_id)
-                        .await
-                        .expect("Failed to get player. Timeout")
-                    {
-                        Some(player) => player,
-                        None => return,
+                    let player = match world.get_player(player_id).await {
+                        Ok(Some(player)) => player,
+                        Ok(None) => return,
+                        Err(e) => {
+                            tracing::warn!("Failed to get player: {}", e);
+                            return;
+                        }
                     };
 
                     if handle_player_command(player_id, args.as_slice(), &player, &map, &world)
@@ -218,13 +218,13 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let character = match map
-                .get_character(player_id)
-                .await
-                .expect("Failed to get character. Timeout")
-            {
-                Some(character) => character,
-                None => return,
+            let character = match map.get_character(player_id).await {
+                Ok(Some(character)) => character,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("Failed to get character: {}", e);
+                    return;
+                }
             };
 
             let guild_tag = match character.guild_tag {

@@ -91,15 +91,24 @@ impl Player {
                 }
             };
 
-            current_map
-                .enter(Box::new(character), warp_session.animation)
+            if let Err(e) = current_map
+                .enter(Box::new(character.clone()), warp_session.animation)
                 .await
-                .expect("Failed to enter map. Timeout");
+            {
+                self.character = Some(character);
+                self.close(format!("Failed to enter map: {}", e)).await;
+                return;
+            }
 
-            let nearby_info = current_map
-                .get_nearby_info(self.id)
-                .await
-                .expect("Failed to get nearby info. Timeout");
+            let nearby_info = match current_map.get_nearby_info(self.id).await {
+                Ok(nearby_info) => nearby_info,
+                Err(e) => {
+                    self.character = Some(character);
+                    self.close(format!("Failed to get nearby info: {}", e))
+                        .await;
+                    return;
+                }
+            };
 
             WarpAgreeServerPacket {
                 warp_type: WarpType::Local,
@@ -107,14 +116,25 @@ impl Player {
                 nearby: nearby_info,
             }
         } else if let Ok(new_map) = self.world.get_map(accept.map_id).await {
-            new_map
-                .enter(Box::new(character), warp_session.animation)
+            if let Err(e) = new_map
+                .enter(Box::new(character.clone()), warp_session.animation)
                 .await
-                .expect("Failed to enter map. Timeout");
-            let nearby_info = new_map
-                .get_nearby_info(self.id)
-                .await
-                .expect("Failed to get nearby info. Timeout");
+            {
+                self.character = Some(character);
+                self.close(format!("Failed to enter map: {}", e)).await;
+                return;
+            }
+
+            let nearby_info = match new_map.get_nearby_info(self.id).await {
+                Ok(nearby_info) => nearby_info,
+                Err(e) => {
+                    self.character = Some(character);
+                    self.map = Some(new_map);
+                    self.close(format!("Failed to get nearby info: {}", e))
+                        .await;
+                    return;
+                }
+            };
             self.map = Some(new_map);
 
             WarpAgreeServerPacket {
@@ -138,18 +158,30 @@ impl Player {
                 Ok(map) => map,
                 Err(err) => {
                     tracing::error!("Rescue map not found! {}", err);
+                    self.character = Some(character);
                     return;
                 }
             };
 
-            map.enter(Box::new(character), warp_session.animation)
+            if let Err(e) = map
+                .enter(Box::new(character.clone()), warp_session.animation)
                 .await
-                .expect("Failed to enter map. Timeout");
+            {
+                self.character = Some(character);
+                self.close(format!("Failed to enter map: {}", e)).await;
+                return;
+            }
 
-            let nearby_info = map
-                .get_nearby_info(self.id)
-                .await
-                .expect("Failed to get nearby info. Timeout");
+            let nearby_info = match map.get_nearby_info(self.id).await {
+                Ok(nearby_info) => nearby_info,
+                Err(e) => {
+                    self.character = Some(character);
+                    self.map = Some(map);
+                    self.close(format!("Failed to get nearby info: {}", e))
+                        .await;
+                    return;
+                }
+            };
             self.map = Some(map);
 
             WarpAgreeServerPacket {

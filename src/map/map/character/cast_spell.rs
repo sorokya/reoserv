@@ -136,12 +136,15 @@ impl Map {
             return;
         }
 
-        let party_player_ids = match self
-            .world
-            .get_player_party(player_id)
-            .await
-            .expect("Failed to get player party. Timeout")
-        {
+        let party = match self.world.get_player_party(player_id).await {
+            Ok(party) => party,
+            Err(e) => {
+                tracing::warn!("Failed to get player party: {}", e);
+                return;
+            }
+        };
+
+        let party_player_ids = match party {
             Some(party) => party.members,
             None => return,
         };
@@ -363,12 +366,15 @@ impl Map {
 
             attacker.tp -= spell_data.tp_cost;
 
-            let party_player_ids = match self
-                .world
-                .get_player_party(player_id)
-                .await
-                .expect("Failed to get player party. Timeout")
-            {
+            let party = match self.world.get_player_party(player_id).await {
+                Ok(party) => party,
+                Err(e) => {
+                    tracing::warn!("Failed to get player party: {}", e);
+                    None
+                }
+            };
+
+            let party_player_ids = match party {
                 Some(party) => party.members,
                 None => Vec::new(),
             };

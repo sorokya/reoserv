@@ -26,11 +26,22 @@ impl Player {
 
         self.character = Some(character.clone());
 
-        let nirvana = self.world.get_map(0).await.unwrap();
-        nirvana
-            .enter(Box::new(character), None)
-            .await
-            .expect("Failed to enter nirvana map. Timeout");
+        let nirvana = match self.world.get_map(0).await {
+            Ok(nirvana) => nirvana,
+            Err(e) => {
+                self.close(format!("Failed to get nirvana map: {}", e))
+                    .await;
+                return;
+            }
+        };
+
+        if let Err(e) = nirvana.enter(Box::new(character.clone()), None).await {
+            self.character = Some(character);
+            self.close(format!("Failed to enter nirvana map: {}", e))
+                .await;
+            return;
+        }
+
         self.map = Some(nirvana);
 
         self.request_warp(spawn_map, spawn_coords, false, None)

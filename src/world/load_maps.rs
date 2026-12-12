@@ -120,10 +120,10 @@ async fn load_map(
     };
 
     let map_handle = MapHandle::new(id, file_size as i32, db, file, world);
-    map_handle
-        .load()
-        .await
-        .expect("Failed to load map. Timeout");
+    if let Err(e) = map_handle.load().await {
+        tracing::error!("Failed to load map: {}", e);
+        return None;
+    }
 
     Some((id, map_handle))
 }

@@ -249,7 +249,9 @@ impl PacketBus {
     async fn read(&self, length: usize) -> Option<std::io::Result<Vec<u8>>> {
         let mut buf: Vec<u8> = vec![0; length];
         if let Socket::Standard(socket) = &self.socket {
-            socket.readable().await.unwrap();
+            if let Err(e) = socket.readable().await {
+                return Some(Err(e));
+            }
             match socket.try_read(&mut buf) {
                 Ok(0) => {
                     return Some(Err(std::io::Error::new(

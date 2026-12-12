@@ -54,10 +54,13 @@ impl Player {
                 } else {
                     match self.world.get_map(map_id).await {
                         Ok(map) => {
-                            let (map_rid, map_file_size) = map
-                                .get_rid_and_size()
-                                .await
-                                .expect("Failed to get rid and size. Timeout");
+                            let (map_rid, map_file_size) = match map.get_rid_and_size().await {
+                                Ok(size) => size,
+                                Err(e) => {
+                                    tracing::warn!("Failed to get rid and size: {}", e);
+                                    return;
+                                }
+                            };
                             WarpRequestServerPacket {
                                 warp_type: WarpType::MapSwitch,
                                 map_id,

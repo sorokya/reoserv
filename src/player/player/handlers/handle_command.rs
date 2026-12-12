@@ -23,10 +23,13 @@ async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
                 y: args[2].parse::<i32>().unwrap(),
             }
         } else {
-            let map_size = map
-                .get_dimensions()
-                .await
-                .expect("Failed to get map dimensions. Timeout");
+            let map_size = match map.get_dimensions().await {
+                Ok(map_size) => map_size,
+                Err(e) => {
+                    send_error_message(player, format!("Failed to get map dimensions: {}", e));
+                    return;
+                }
+            };
             Coords {
                 x: map_size.x / 2,
                 y: map_size.y / 2,

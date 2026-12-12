@@ -116,16 +116,16 @@ impl Player {
             let player_id = self.id;
 
             tokio::spawn(async move {
-                let player = match map
-                    .get_character(player_id)
-                    .await
-                    .expect("Failed to get character. Timeout")
-                {
-                    Some(character) => match &character.player {
+                let player = match map.get_character(player_id).await {
+                    Ok(Some(character)) => match &character.player {
                         Some(player) => player.to_owned(),
                         None => return,
                     },
-                    None => return,
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("Failed to get character: {}", e);
+                        return;
+                    }
                 };
 
                 player.send(
@@ -186,16 +186,16 @@ impl Player {
             let player_id = self.id;
 
             tokio::spawn(async move {
-                let player = match map
-                    .get_character(player_id)
-                    .await
-                    .expect("Failed to get character. Timeout")
-                {
-                    Some(character) => match &character.player {
+                let player = match map.get_character(player_id).await {
+                    Ok(Some(character)) => match &character.player {
                         Some(player) => player.to_owned(),
                         None => return,
                     },
-                    None => return,
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("Failed to get character: {}", e);
+                        return;
+                    }
                 };
 
                 player.send(

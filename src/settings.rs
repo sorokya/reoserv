@@ -826,10 +826,10 @@ fn default_board_max_posts() -> i32 {
     20
 }
 fn default_board_max_user_posts() -> i32 {
-    6
+    2
 }
 fn default_board_max_recent_posts() -> i32 {
-    2
+    0
 }
 fn default_board_recent_post_time() -> i32 {
     30
@@ -838,7 +838,7 @@ fn default_board_max_subject_length() -> i32 {
     32
 }
 fn default_board_max_post_length() -> i32 {
-    2048
+    1200
 }
 fn default_board_date_posts() -> bool {
     true
@@ -862,6 +862,24 @@ impl Default for Board {
             date_posts: default_board_date_posts(),
             admin_board: default_board_admin_board(),
             admin_max_posts: default_board_admin_max_posts(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Quests {
+    #[serde(default = "default_quests_max_active")]
+    pub max_active: usize,
+}
+
+fn default_quests_max_active() -> usize {
+    10
+}
+
+impl Default for Quests {
+    fn default() -> Self {
+        Self {
+            max_active: default_quests_max_active(),
         }
     }
 }
@@ -1061,8 +1079,14 @@ pub struct Guild {
     pub min_tag_length: usize,
     #[serde(default = "default_guild_max_tag_length")]
     pub max_tag_length: usize,
+    #[serde(default = "default_guild_min_name_length")]
+    pub min_name_length: usize,
     #[serde(default = "default_guild_max_name_length")]
     pub max_name_length: usize,
+    #[serde(default = "default_guild_tag_matches_name")]
+    pub tag_matches_name: bool,
+    #[serde(default = "default_guild_reserved_tags")]
+    pub reserved_tags: Vec<String>,
     #[serde(default = "default_guild_max_description_length")]
     pub max_description_length: usize,
     #[serde(default = "default_guild_max_rank_length")]
@@ -1094,8 +1118,23 @@ fn default_guild_min_tag_length() -> usize {
 fn default_guild_max_tag_length() -> usize {
     3
 }
+fn default_guild_min_name_length() -> usize {
+    4
+}
 fn default_guild_max_name_length() -> usize {
     24
+}
+fn default_guild_tag_matches_name() -> bool {
+    true
+}
+fn default_guild_reserved_tags() -> Vec<String> {
+    [
+        "GM", "HGM", "GOD", "ADM", "SUK", "SUX", "ASS", "FUK", "BRA", "FUC", "SEX", "CUM", "HOE",
+        "TIT", "HO", "FU", "KKK", "XXX",
+    ]
+    .iter()
+    .map(|tag| tag.to_string())
+    .collect()
 }
 fn default_guild_max_description_length() -> usize {
     240
@@ -1127,7 +1166,10 @@ impl Default for Guild {
             recruit_cost: default_guild_recruit_cost(),
             min_tag_length: default_guild_min_tag_length(),
             max_tag_length: default_guild_max_tag_length(),
+            min_name_length: default_guild_min_name_length(),
             max_name_length: default_guild_max_name_length(),
+            tag_matches_name: default_guild_tag_matches_name(),
+            reserved_tags: default_guild_reserved_tags(),
             max_description_length: default_guild_max_description_length(),
             max_rank_length: default_guild_max_rank_length(),
             default_leader_rank_name: default_guild_default_leader_rank_name(),
@@ -1328,6 +1370,8 @@ pub struct Settings {
     pub limits: Limits,
     #[serde(default)]
     pub board: Board,
+    #[serde(default)]
+    pub quests: Quests,
     #[serde(default)]
     pub chest: Chest,
     #[serde(default)]

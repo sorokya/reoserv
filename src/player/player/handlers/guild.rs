@@ -33,6 +33,7 @@ use crate::{
         },
     },
     utils::{capitalize, get_guild_ranks},
+    word_filter::passes_word_filter,
 };
 
 use super::super::Player;
@@ -100,7 +101,9 @@ impl Player {
                 None => return,
             };
 
-            if !validate_guild_tag(&request.guild_tag) || !validate_guild_name(&request.guild_name)
+            if !validate_guild_tag(&request.guild_tag, &request.guild_name)
+                || !validate_guild_name(&request.guild_name)
+                || !passes_word_filter(&request.guild_name)
             {
                 player.send_guild_reply(GuildReply::NotApproved);
                 return;
@@ -226,10 +229,16 @@ impl Player {
                 None => return,
             };
 
-            if !validate_guild_tag(&create.guild_tag)
+            if !validate_guild_tag(&create.guild_tag, &create.guild_name)
                 || !validate_guild_name(&create.guild_name)
-                || !validate_guild_description(&create.description)
+                || !passes_word_filter(&create.guild_name)
             {
+                // The original's Create path validates silently; only the
+                // Request path answers NotApproved.
+                return;
+            }
+
+            if !validate_guild_description(&create.description) {
                 player.send_guild_reply(GuildReply::NotApproved);
                 return;
             }

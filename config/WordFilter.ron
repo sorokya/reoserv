@@ -1,0 +1,6 @@
+(
+    // Words that may not appear in character or guild names.
+    // Matching is a case-insensitive substring check, like the original's
+    // PassesWordFilter. Ship empty by default. Example: words: ["word", "another"],
+    words: [],
+)

@@ -30,6 +30,7 @@ use crate::{
         player::account::{get_character_list, get_num_of_characters},
     },
     utils::validate_character_name,
+    word_filter::passes_word_filter,
 };
 
 use super::super::Player;
@@ -98,7 +99,9 @@ impl Player {
             return;
         }
 
-        if !validate_character_name(&create.name.to_lowercase()) {
+        if !validate_character_name(&create.name.to_lowercase())
+            || !passes_word_filter(&create.name)
+        {
             let _ = self
                 .bus
                 .send(

@@ -30,7 +30,7 @@ impl Map {
 
         for character in player_ids.iter().filter_map(|id| self.characters.get(id)) {
             if player_id == character.player_id.unwrap()
-                || (!character.hidden && in_client_range(&target.coords, &character.coords))
+                || in_client_range(&target.coords, &character.coords)
             {
                 nearby_characters.push(character);
             }

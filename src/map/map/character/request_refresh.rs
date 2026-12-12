@@ -32,9 +32,7 @@ impl Map {
             .filter_map(|id| {
                 let other = self.characters.get(id)?;
 
-                if (!other.hidden || *id == player_id)
-                    && in_client_range(&character.coords, &other.coords)
-                {
+                if in_client_range(&character.coords, &other.coords) {
                     Some(other)
                 } else {
                     None

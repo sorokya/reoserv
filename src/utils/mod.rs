@@ -12,7 +12,7 @@ mod get_lang_string;
 mod get_guild_ranks;
 pub use get_guild_ranks::get_guild_ranks;
 mod in_range;
-pub use in_range::{get_distance, in_client_range, in_range};
+pub use in_range::{get_distance, in_client_range, in_item_view_ring, in_range, in_view_ring};
 mod take_nearest;
 pub use take_nearest::{MAX_NEARBY_CHARACTERS, MAX_NEARBY_NPCS, take_nearest};
 mod format_duration;

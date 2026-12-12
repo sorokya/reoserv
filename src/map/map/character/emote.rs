@@ -12,7 +12,7 @@ impl Map {
             None => return,
         };
 
-        if character.hidden {
+        if character.hidden || !is_allowed_emote(emote) {
             return;
         }
 
@@ -40,5 +40,32 @@ impl Map {
             PacketFamily::Emote,
             EmotePlayerServerPacket { player_id, emote },
         );
+    }
+}
+
+// The original broadcasts emotes 1 to 10 and 14 only.
+fn is_allowed_emote(emote: Emote) -> bool {
+    let id = i32::from(emote);
+
+    id <= 10 || id == 14
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_original_emote_ids_are_allowed() {
+        for id in 0..=10 {
+            assert!(is_allowed_emote(Emote::from(id)));
+        }
+
+        // 11 (drunk), 12 (trade) and 13 (level up) are not accepted
+        for id in 11..=13 {
+            assert!(!is_allowed_emote(Emote::from(id)));
+        }
+
+        assert!(is_allowed_emote(Emote::from(14)));
+        assert!(!is_allowed_emote(Emote::from(15)));
     }
 }

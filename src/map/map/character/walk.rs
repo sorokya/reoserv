@@ -12,7 +12,7 @@ use eolib::protocol::{
 use crate::{
     SETTINGS,
     map::QUERY_RADIUS,
-    utils::{get_next_coords, in_client_range},
+    utils::{get_next_coords, in_item_view_ring, in_view_ring},
 };
 
 use super::super::Map;
@@ -227,26 +227,17 @@ impl Map {
                     continue;
                 };
 
-                if *other_id != player_id
-                    && !character.hidden
-                    && in_client_range(&coords, &character.coords)
-                    && !in_client_range(&previous_coords, &character.coords)
-                {
+                if *other_id != player_id && in_view_ring(&coords, &character.coords) {
                     packet.player_ids.push(*other_id);
                 }
             }
             for item in self.items.iter() {
-                if in_client_range(&coords, &item.coords)
-                    && !in_client_range(&previous_coords, &item.coords)
-                {
+                if in_item_view_ring(&coords, &item.coords) {
                     packet.items.push(item.to_map_info());
                 }
             }
             for npc in self.npcs.iter() {
-                if npc.alive
-                    && in_client_range(&coords, &npc.coords)
-                    && !in_client_range(&previous_coords, &npc.coords)
-                {
+                if in_view_ring(&coords, &npc.coords) {
                     packet.npc_indexes.push(npc.index);
                 }
             }

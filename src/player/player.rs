@@ -185,9 +185,27 @@ impl Player {
                 if let Some(character) = self.character.as_ref() {
                     let _ = respond_to.send(Ok(Box::new(character.to_owned())));
                 } else if let Some(map) = self.map.as_ref() {
-                    if let Ok(Some(character)) = map.get_character(self.id).await {
-                        let _ = respond_to.send(Ok(character));
-                    }
+                    // Don't block the player actor on a busy map: fetch the character from
+                    // the map in a detached task and answer the caller when it comes back.
+                    let map = map.to_owned();
+                    let player_id = self.id;
+                    let state = self.state;
+                    tokio::spawn(async move {
+                        match map.get_character(player_id).await {
+                            Ok(Some(character)) => {
+                                let _ = respond_to.send(Ok(character));
+                            }
+                            Ok(None) => {
+                                let _ = respond_to
+                                    .send(Err(InvalidStateError::new(ClientState::InGame, state)));
+                            }
+                            Err(e) => {
+                                tracing::warn!("Failed to get character: {}", e);
+                                let _ = respond_to
+                                    .send(Err(InvalidStateError::new(ClientState::InGame, state)));
+                            }
+                        }
+                    });
                 } else {
                     let _ = respond_to
                         .send(Err(InvalidStateError::new(ClientState::InGame, self.state)));

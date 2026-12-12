@@ -4,6 +4,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     character::Character,
+    deep::DialogLine,
     player::{ClientState, PartyRequest, PlayerHandle},
 };
 
@@ -49,27 +50,24 @@ pub enum Command {
         duration: String,
         silent: bool,
     },
-    BroadcastAdminMessage {
-        name: String,
-        message: String,
-    },
-    BroadcastAnnouncement {
-        name: String,
-        message: String,
-    },
-    BroadcastGlobalMessage {
+    BroadcastAdminMessageFromPlayer {
         player_id: i32,
-        name: String,
+        message: String,
+    },
+    BroadcastAnnouncementFromPlayer {
+        player_id: i32,
+        message: String,
+    },
+    BroadcastGlobalMessageFromPlayer {
+        player_id: i32,
         message: String,
     },
     BroadcastPartyMessage {
         player_id: i32,
         message: String,
     },
-    BroadcastGuildMessage {
-        player_id: Option<i32>,
-        guild_tag: String,
-        name: String,
+    BroadcastGuildMessageFromPlayer {
+        player_id: i32,
         message: String,
     },
     DisbandGuild {
@@ -189,6 +187,10 @@ pub enum Command {
         player_id: i32,
         message: String,
     },
+    SendAdminInteractLines {
+        player_id: i32,
+        lines: Vec<DialogLine>,
+    },
     SendPrivateMessage {
         player_id: i32,
         to: String,
@@ -248,11 +250,11 @@ impl Command {
             Command::RemovePendingLogin { .. } => "RemovePendingLogin",
             Command::AddPlayer { .. } => "AddPlayer",
             Command::BanPlayer { .. } => "BanPlayer",
-            Command::BroadcastAdminMessage { .. } => "BroadcastAdminMessage",
-            Command::BroadcastAnnouncement { .. } => "BroadcastAnnouncement",
-            Command::BroadcastGlobalMessage { .. } => "BroadcastGlobalMessage",
+            Command::BroadcastAdminMessageFromPlayer { .. } => "BroadcastAdminMessageFromPlayer",
+            Command::BroadcastAnnouncementFromPlayer { .. } => "BroadcastAnnouncementFromPlayer",
+            Command::BroadcastGlobalMessageFromPlayer { .. } => "BroadcastGlobalMessageFromPlayer",
             Command::BroadcastPartyMessage { .. } => "BroadcastPartyMessage",
-            Command::BroadcastGuildMessage { .. } => "BroadcastGuildMessage",
+            Command::BroadcastGuildMessageFromPlayer { .. } => "BroadcastGuildMessageFromPlayer",
             Command::DisbandGuild { .. } => "DisbandGuild",
             Command::DropPlayer { .. } => "DropPlayer",
             Command::FindPlayer { .. } => "FindPlayer",
@@ -284,6 +286,7 @@ impl Command {
             Command::ReloadMap { .. } => "ReloadMap",
             Command::Save => "Save",
             Command::SendAdminMessage { .. } => "SendAdminMessage",
+            Command::SendAdminInteractLines { .. } => "SendAdminInteractLines",
             Command::SendPrivateMessage { .. } => "SendPrivateMessage",
             Command::SetPlayerState { .. } => "SetPlayerState",
             Command::SetPlayerPartyRequest { .. } => "SetPlayerPartyRequest",

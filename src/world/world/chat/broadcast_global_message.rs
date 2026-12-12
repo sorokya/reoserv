@@ -8,6 +8,20 @@ use crate::{LANG, player::ClientState};
 use super::super::World;
 
 impl World {
+    /// Broadcasts a global chat message on behalf of the player with the given player id.
+    pub fn broadcast_global_message_from_player(&self, player_id: i32, message: &str) {
+        let profile = match self
+            .players
+            .get(&player_id)
+            .and_then(|entry| entry.profile.as_ref())
+        {
+            Some(profile) => profile,
+            None => return,
+        };
+
+        self.broadcast_global_message(player_id, &profile.name, message);
+    }
+
     pub fn broadcast_global_message(&self, player_id: i32, name: &str, message: &str) {
         let player = match self.players.get(&player_id) {
             Some(entry) => &entry.handle,

@@ -152,31 +152,24 @@ impl World {
                 player,
             } => self.add_player(player_id, player, respond_to),
 
-            Command::BroadcastAdminMessage { name, message } => {
-                self.broadcast_admin_message(&name, &message)
+            Command::BroadcastAdminMessageFromPlayer { player_id, message } => {
+                self.broadcast_admin_message_from_player(player_id, &message)
             }
 
-            Command::BroadcastAnnouncement { name, message } => {
-                self.broadcast_announcement(&name, &message)
+            Command::BroadcastAnnouncementFromPlayer { player_id, message } => {
+                self.broadcast_announcement_from_player(player_id, &message)
             }
 
-            Command::BroadcastGlobalMessage {
-                player_id: target_player_id,
-                name,
-                message,
-            } => self.broadcast_global_message(target_player_id, &name, &message),
+            Command::BroadcastGlobalMessageFromPlayer { player_id, message } => {
+                self.broadcast_global_message_from_player(player_id, &message)
+            }
 
             Command::BroadcastPartyMessage { player_id, message } => {
                 self.broadcast_party_message(player_id, message);
             }
 
-            Command::BroadcastGuildMessage {
-                player_id,
-                guild_tag,
-                name,
-                message,
-            } => {
-                self.broadcast_guild_message(player_id, guild_tag, name, message);
+            Command::BroadcastGuildMessageFromPlayer { player_id, message } => {
+                self.broadcast_guild_message_from_player(player_id, &message);
             }
 
             Command::DisbandGuild { guild_tag } => self.disband_guild(guild_tag),
@@ -303,6 +296,10 @@ impl World {
 
             Command::SendAdminMessage { player_id, message } => {
                 self.send_admin_message(player_id, message)
+            }
+
+            Command::SendAdminInteractLines { player_id, lines } => {
+                self.send_admin_interact_lines(player_id, lines)
             }
 
             Command::SendPrivateMessage {

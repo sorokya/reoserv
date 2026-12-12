@@ -29,22 +29,12 @@ impl Player {
             }
         };
 
-        let map = match &self.map {
-            Some(map) => map.to_owned(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
-        let world = self.world.clone();
-
-        let player_id = self.id;
-
-        tokio::spawn(async move {
-            if let Ok(Some(character)) = map.get_character(player_id).await
-                && i32::from(character.admin_level) >= i32::from(AdminLevel::Guardian)
-            {
-                world.broadcast_admin_message(character.name, admin.message);
-            }
-        });
+        self.world
+            .broadcast_admin_message_from_player(self.id, admin.message);
     }
 
     fn talk_announce(&mut self, reader: EoReader) {
@@ -56,22 +46,12 @@ impl Player {
             }
         };
 
-        let map = match &self.map {
-            Some(map) => map.to_owned(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
-        let world = self.world.clone();
-
-        let player_id = self.id;
-
-        tokio::spawn(async move {
-            if let Ok(Some(character)) = map.get_character(player_id).await
-                && i32::from(character.admin_level) >= i32::from(AdminLevel::Guardian)
-            {
-                world.broadcast_announcement(character.name, announce.message);
-            }
-        });
+        self.world
+            .broadcast_announcement_from_player(self.id, announce.message);
     }
 
     fn talk_msg(&mut self, reader: EoReader) {
@@ -83,24 +63,12 @@ impl Player {
             }
         };
 
-        let map = match &self.map {
-            Some(map) => map.to_owned(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
-        let world = self.world.clone();
-
-        let player_id = self.id;
-
-        tokio::spawn(async move {
-            if let Ok(Some(character)) = map.get_character(player_id).await {
-                world.broadcast_global_message(
-                    character.player_id.unwrap(),
-                    character.name,
-                    msg.message,
-                )
-            }
-        });
+        self.world
+            .broadcast_global_message_from_player(self.id, msg.message);
     }
 
     fn talk_report(&mut self, reader: EoReader) {
@@ -122,29 +90,33 @@ impl Player {
         let player_id = self.id;
 
         tokio::spawn(async move {
-            let character = match map.get_character(player_id).await {
-                Ok(Some(character)) => character,
-                Ok(None) => return,
-                Err(e) => {
-                    tracing::warn!("Failed to get character: {}", e);
-                    return;
-                }
-            };
-
-            if report.message.starts_with('$') && character.admin_level != AdminLevel::Player {
+            // Admin commands need the full character (coords, map id, name, ...), so only
+            // fetch it for `$` messages. Plain chat and `#` player commands do not.
+            if report.message.starts_with('$') {
                 let args: Vec<&str> = report.message[1..].split_whitespace().collect();
                 if !args.is_empty() {
-                    let player = match world.get_player(player_id).await {
-                        Ok(Some(player)) => player,
+                    let character = match map.get_character(player_id).await {
+                        Ok(Some(character)) => character,
                         Ok(None) => return,
                         Err(e) => {
-                            tracing::warn!("Failed to get player: {}", e);
+                            tracing::warn!("Failed to get character: {}", e);
                             return;
                         }
                     };
 
-                    handle_command(args.as_slice(), &character, player, world).await;
-                    return;
+                    if character.admin_level != AdminLevel::Player {
+                        let player = match world.get_player(player_id).await {
+                            Ok(Some(player)) => player,
+                            Ok(None) => return,
+                            Err(e) => {
+                                tracing::warn!("Failed to get player: {}", e);
+                                return;
+                            }
+                        };
+
+                        handle_command(args.as_slice(), &character, player, world).await;
+                        return;
+                    }
                 }
             }
 
@@ -208,37 +180,12 @@ impl Player {
             }
         };
 
-        let map = match &self.map {
-            Some(map) => map.to_owned(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
-        let world = self.world.to_owned();
-
-        let player_id = self.id;
-
-        tokio::spawn(async move {
-            let character = match map.get_character(player_id).await {
-                Ok(Some(character)) => character,
-                Ok(None) => return,
-                Err(e) => {
-                    tracing::warn!("Failed to get character: {}", e);
-                    return;
-                }
-            };
-
-            let guild_tag = match character.guild_tag {
-                Some(guild_tag) => guild_tag,
-                None => return,
-            };
-
-            world.broadcast_guild_message(
-                character.player_id,
-                guild_tag,
-                character.name,
-                request.message,
-            );
-        });
+        self.world
+            .broadcast_guild_message_from_player(self.id, request.message);
     }
 
     pub fn handle_talk(&mut self, action: PacketAction, reader: EoReader) {

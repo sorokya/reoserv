@@ -16,7 +16,7 @@ use eolib::{
     },
 };
 use eoplus::Arg;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
 use crate::{
@@ -36,6 +36,7 @@ use super::{
 pub struct PlayerHandle {
     tx: mpsc::UnboundedSender<Command>,
     writer: mpsc::Sender<Outgoing>,
+    writer_closed: watch::Receiver<bool>,
     slow_consumer: Arc<AtomicBool>,
 }
 
@@ -44,9 +45,11 @@ impl PlayerHandle {
     pub(crate) fn test_handle() -> Self {
         let (tx, _rx) = mpsc::unbounded_channel();
         let (writer, _writer_rx) = mpsc::channel(1);
+        let (_writer_closed_tx, writer_closed) = watch::channel(false);
         Self {
             tx,
             writer,
+            writer_closed,
             slow_consumer: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -62,6 +65,7 @@ impl PlayerHandle {
     ) -> Self {
         let connection = PlayerConnection::new(socket);
         let writer = connection.writer.clone();
+        let writer_closed = connection.writer_closed.clone();
 
         let (tx, rx) = mpsc::unbounded_channel();
         let player = Player::new(id, connection, ip, connected_at, rx, world, db, saver);
@@ -70,8 +74,15 @@ impl PlayerHandle {
         Self {
             tx,
             writer,
+            writer_closed,
             slow_consumer: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Waits until the writer task has finished (after draining `Outgoing::Close`).
+    pub async fn wait_closed(&self) {
+        let mut writer_closed = self.writer_closed.clone();
+        let _ = writer_closed.wait_for(|closed| *closed).await;
     }
 
     pub fn add_guild_creation_player(&self, player_id: i32, name: String) {

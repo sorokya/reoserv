@@ -23,7 +23,7 @@ use tokio::{
         TcpStream,
         tcp::{OwnedReadHalf, OwnedWriteHalf},
     },
-    sync::mpsc,
+    sync::{mpsc, watch},
     task::JoinHandle,
 };
 use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
@@ -106,6 +106,8 @@ pub struct PlayerConnection {
     pub reader_task: JoinHandle<()>,
     pub writer: mpsc::Sender<Outgoing>,
     pub writer_task: JoinHandle<()>,
+    /// Set to `true` once the writer task has finished draining and exited.
+    pub writer_closed: watch::Receiver<bool>,
     pub server_enryption_multiple: Arc<AtomicU8>,
     pub is_websocket: bool,
 }
@@ -120,11 +122,12 @@ impl PlayerConnection {
 
         let server_enryption_multiple = Arc::new(AtomicU8::new(0));
 
-        let writer_task = tokio::spawn(run_writer(
-            writer_half,
-            writer_rx,
-            server_enryption_multiple.clone(),
-        ));
+        let (writer_closed_tx, writer_closed) = watch::channel(false);
+        let writer_enryption_multiple = server_enryption_multiple.clone();
+        let writer_task = tokio::spawn(async move {
+            run_writer(writer_half, writer_rx, writer_enryption_multiple).await;
+            let _ = writer_closed_tx.send(true);
+        });
         let reader_task = tokio::spawn(run_reader(reader_half, reader_tx));
 
         Self {
@@ -132,6 +135,7 @@ impl PlayerConnection {
             reader_task,
             writer,
             writer_task,
+            writer_closed,
             server_enryption_multiple,
             is_websocket,
         }
@@ -836,5 +840,37 @@ mod tests {
         }
 
         assert!(next_batch(&mut rx, &mut buf, &multiple, 1).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn writer_completion_signal_fires_after_close() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client_task =
+            tokio::spawn(async move { tokio::net::TcpStream::connect(addr).await.unwrap() });
+
+        let (server, _) = listener.accept().await.unwrap();
+        let client = client_task.await.unwrap();
+
+        let connection = PlayerConnection::new(Socket::Standard(server));
+        let mut writer_closed = connection.writer_closed.clone();
+        assert!(!*writer_closed.borrow());
+
+        connection.writer.send(Outgoing::Close).await.unwrap();
+
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            writer_closed.wait_for(|closed| *closed),
+        )
+        .await
+        .expect("writer did not signal completion")
+        .unwrap();
+        assert!(*writer_closed.borrow());
+
+        connection.writer_task.await.unwrap();
+        connection.reader_task.abort();
+        drop(client);
     }
 }

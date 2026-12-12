@@ -1,5 +1,3 @@
-use tokio::sync::oneshot;
-
 use super::World;
 
 impl World {
@@ -10,16 +8,15 @@ impl World {
         account_id: i32,
         character_name: Option<String>,
         guild_tag: Option<String>,
-        respond_to: oneshot::Sender<()>,
     ) {
         self.connection_log.remove_connection(&ip);
 
         if !self.players.contains_key(&player_id) {
-            let _ = respond_to.send(());
             return;
         }
 
         self.players.remove(player_id);
+        self.player_id_allocator.release(player_id);
 
         if account_id > 0 {
             self.accounts.retain(|id| *id != account_id);
@@ -42,7 +39,5 @@ impl World {
                 self.guilds.remove(&guild_tag);
             }
         }
-
-        let _ = respond_to.send(());
     }
 }

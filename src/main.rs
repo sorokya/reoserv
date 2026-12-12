@@ -234,6 +234,7 @@ async fn main() -> anyhow::Result<()> {
 
     let saver = character_saver::CharacterSaverHandle::new(db.background());
     let world = WorldHandle::new(db.clone(), saver.clone());
+    let player_id_allocator = world.player_id_allocator();
     {
         let world = world.clone();
         if let Err(e) = world.load_maps().await {
@@ -309,10 +310,12 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    let mut server_world = world.clone();
+    let server_world = world.clone();
     let server_db = db.clone();
     let server_saver = saver.clone();
+    let server_player_id_allocator = player_id_allocator.clone();
     tokio::spawn(async move {
+        #[allow(clippy::while_immutable_condition)]
         while server_world.is_alive {
             let (socket, addr) = match tcp_listener.accept().await {
                 Ok(connection) => connection,
@@ -384,11 +387,11 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
 
-            let player_id = match server_world.get_next_player_id().await {
-                Ok(player_id) => player_id,
-                Err(e) => {
-                    tracing::warn!("Failed to get next player id: {}", e);
-                    let _ = server_world.drop_player(0, ip, 0, &None, &None).await;
+            let player_id = match server_player_id_allocator.allocate() {
+                Some(player_id) => player_id,
+                None => {
+                    tracing::warn!("{} has been disconnected because the server is full", addr);
+                    server_world.drop_player(0, ip, 0, &None, &None);
                     continue;
                 }
             };
@@ -403,12 +406,11 @@ async fn main() -> anyhow::Result<()> {
                 server_saver.clone(),
             );
             let player_handle = player.clone();
-            if let Err(e) = server_world.add_player(player_id, player).await {
+            if let Err(e) = server_world.add_player(player_id, player) {
                 tracing::warn!("Failed to add player: {}", e);
                 player_handle.close("Failed to add player".to_string());
-                let _ = server_world
-                    .drop_player(player_id, ip, 0, &None, &None)
-                    .await;
+                server_player_id_allocator.release(player_id);
+                server_world.drop_player(player_id, ip, 0, &None, &None);
                 continue;
             }
 
@@ -430,9 +432,11 @@ async fn main() -> anyhow::Result<()> {
     });
 
     if let Some(websocket_listener) = websocket_listener {
-        let mut websocket_world = world.clone();
+        let websocket_world = world.clone();
         let websocket_saver = saver.clone();
+        let websocket_player_id_allocator = player_id_allocator.clone();
         tokio::spawn(async move {
+            #[allow(clippy::while_immutable_condition)]
             while websocket_world.is_alive {
                 let (socket, addr) = match websocket_listener.accept().await {
                     Ok(connection) => connection,
@@ -512,11 +516,11 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
 
-                let player_id = match websocket_world.get_next_player_id().await {
-                    Ok(player_id) => player_id,
-                    Err(e) => {
-                        tracing::warn!("Failed to get next player id: {}", e);
-                        let _ = websocket_world.drop_player(0, ip, 0, &None, &None).await;
+                let player_id = match websocket_player_id_allocator.allocate() {
+                    Some(player_id) => player_id,
+                    None => {
+                        tracing::warn!("{} has been disconnected because the server is full", addr);
+                        websocket_world.drop_player(0, ip, 0, &None, &None);
                         continue;
                     }
                 };
@@ -531,12 +535,11 @@ async fn main() -> anyhow::Result<()> {
                     websocket_saver.clone(),
                 );
                 let player_handle = player.clone();
-                if let Err(e) = websocket_world.add_player(player_id, player).await {
+                if let Err(e) = websocket_world.add_player(player_id, player) {
                     tracing::warn!("Failed to add player: {}", e);
                     player_handle.close("Failed to add player".to_string());
-                    let _ = websocket_world
-                        .drop_player(player_id, ip, 0, &None, &None)
-                        .await;
+                    websocket_player_id_allocator.release(player_id);
+                    websocket_world.drop_player(player_id, ip, 0, &None, &None);
                     continue;
                 }
 

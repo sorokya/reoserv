@@ -40,7 +40,6 @@ pub enum Command {
         account_id: i32,
     },
     AddPlayer {
-        respond_to: oneshot::Sender<()>,
         player_id: i32,
         player: PlayerHandle,
     },
@@ -79,7 +78,6 @@ pub enum Command {
         account_id: i32,
         character_name: Option<String>,
         guild_tag: Option<String>,
-        respond_to: oneshot::Sender<()>,
     },
     FindPlayer {
         player_id: i32,
@@ -107,9 +105,6 @@ pub enum Command {
     GetIpLastConnect {
         ip: String,
         respond_to: oneshot::Sender<Option<DateTime<Utc>>>,
-    },
-    GetNextPlayerId {
-        respond_to: oneshot::Sender<i32>,
     },
     GetPlayer {
         player_id: i32,
@@ -264,7 +259,6 @@ impl Command {
             Command::GetConnectionCount { .. } => "GetConnectionCount",
             Command::GetIpConnectionCount { .. } => "GetIpConnectionCount",
             Command::GetIpLastConnect { .. } => "GetIpLastConnect",
-            Command::GetNextPlayerId { .. } => "GetNextPlayerId",
             Command::GetPlayer { .. } => "GetPlayer",
             Command::GetPlayerCount { .. } => "GetPlayerCount",
             Command::GetPlayerParty { .. } => "GetPlayerParty",

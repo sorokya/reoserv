@@ -1,6 +1,6 @@
 use crate::{character_saver::CharacterSaverHandle, connection_log::ConnectionLog, map::MapHandle};
 
-use super::{Command, Party, PlayerDirectory, load_maps::load_maps};
+use super::{Command, Party, PlayerDirectory, PlayerIdAllocator, load_maps::load_maps};
 use chrono::Utc;
 use std::{
     collections::HashMap,
@@ -37,6 +37,7 @@ pub struct World {
     tick_pending: Arc<AtomicBool>,
     save_in_progress: Arc<AtomicBool>,
     save_finished: Arc<Notify>,
+    player_id_allocator: Arc<PlayerIdAllocator>,
 }
 
 mod add_player;
@@ -46,7 +47,6 @@ mod disband_guild;
 mod drop_player;
 mod find_player;
 mod get_character_by_name;
-mod get_next_player_id;
 mod party;
 mod reload_map;
 mod request_player_list;
@@ -61,6 +61,7 @@ impl World {
         db: crate::db::DbHandle,
         saver: CharacterSaverHandle,
         tick_pending: Arc<AtomicBool>,
+        player_id_allocator: Arc<PlayerIdAllocator>,
     ) -> Self {
         Self {
             rx,
@@ -87,6 +88,7 @@ impl World {
             tick_pending,
             save_in_progress: Arc::new(AtomicBool::new(false)),
             save_finished: Arc::new(Notify::new()),
+            player_id_allocator,
         }
     }
 
@@ -146,11 +148,7 @@ impl World {
                 }
             },
 
-            Command::AddPlayer {
-                respond_to,
-                player_id,
-                player,
-            } => self.add_player(player_id, player, respond_to),
+            Command::AddPlayer { player_id, player } => self.add_player(player_id, player),
 
             Command::BroadcastAdminMessageFromPlayer { player_id, message } => {
                 self.broadcast_admin_message_from_player(player_id, &message)
@@ -180,15 +178,7 @@ impl World {
                 account_id,
                 character_name,
                 guild_tag,
-                respond_to,
-            } => self.drop_player(
-                player_id,
-                ip,
-                account_id,
-                character_name,
-                guild_tag,
-                respond_to,
-            ),
+            } => self.drop_player(player_id, ip, account_id, character_name, guild_tag),
 
             Command::GetCharacterByName { name, respond_to } => {
                 self.get_character_by_name(&name, respond_to);
@@ -204,10 +194,6 @@ impl World {
 
             Command::GetIpLastConnect { ip, respond_to } => {
                 let _ = respond_to.send(self.connection_log.get_last_connect(&ip));
-            }
-
-            Command::GetNextPlayerId { respond_to } => {
-                let _ = respond_to.send(self.get_next_player_id(300));
             }
 
             Command::GetPlayer {

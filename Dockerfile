@@ -1,4 +1,4 @@
-FROM rust:alpine3.23@sha256:4fec02de605563c297c78a31064c8335bc004fa2b0bf406b1b99441da64e2d2d AS chef
+FROM rust:alpine3.23@sha256:b9b9d6f45c5f82e9e4fa064028381e9fda9092f38dd880f90d5471355b4711ee AS chef
 WORKDIR /app
 RUN apk add --no-cache musl-dev openssl-dev && \
     cargo install --locked cargo-chef

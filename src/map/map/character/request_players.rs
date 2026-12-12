@@ -3,6 +3,11 @@ use eolib::protocol::net::{
     server::{NearbyInfo, RangeReplyServerPacket},
 };
 
+use crate::{
+    character::Character,
+    utils::{MAX_NEARBY_CHARACTERS, take_nearest},
+};
+
 use super::super::Map;
 
 impl Map {
@@ -17,22 +22,35 @@ impl Map {
             None => return,
         };
 
+        let nearby_characters: Vec<&Character> = self
+            .characters
+            .iter()
+            .filter_map(|(index, character)| {
+                if !character.hidden && player_ids.contains(index) {
+                    Some(character)
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        let nearby_characters = take_nearest(
+            &character.coords,
+            nearby_characters,
+            MAX_NEARBY_CHARACTERS,
+            |character| character.coords,
+            |character| character.player_id == Some(player_id),
+        )
+        .into_iter()
+        .map(|character| character.to_map_info())
+        .collect();
+
         player.send(
             PacketAction::Reply,
             PacketFamily::Range,
             &RangeReplyServerPacket {
                 nearby: NearbyInfo {
-                    characters: self
-                        .characters
-                        .iter()
-                        .filter_map(|(index, character)| {
-                            if !character.hidden && player_ids.contains(index) {
-                                Some(character.to_map_info())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect(),
+                    characters: nearby_characters,
                     ..Default::default()
                 },
             },

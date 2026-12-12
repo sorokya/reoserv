@@ -1,10 +1,7 @@
 use bytes::Bytes;
 use eolib::protocol::{
     Coords,
-    net::{
-        PacketAction, PacketFamily,
-        server::{GuildReply, WarpEffect},
-    },
+    net::server::{GuildReply, WarpEffect},
 };
 use eoplus::Arg;
 use tokio::sync::oneshot;
@@ -61,8 +58,6 @@ pub enum Command {
     },
     SendGuildReply(GuildReply),
     SendServerMessage(String),
-    Send(PacketAction, PacketFamily, Bytes),
-    SendAwait(PacketAction, PacketFamily, Bytes, oneshot::Sender<()>),
     SetBoardId(i32),
     SetInteractNpcIndex(i32),
     SetInteractPlayerId(Option<i32>),

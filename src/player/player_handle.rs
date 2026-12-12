@@ -1,3 +1,8 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU8, Ordering},
+};
+
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use eolib::{
@@ -21,11 +26,18 @@ use crate::{
     world::WorldHandle,
 };
 
-use super::{ClientState, Command, PartyRequest, Socket, player::Player};
+use super::{
+    ClientState, Command, PartyRequest, Socket,
+    packet_bus::{IncomingFrame, Outgoing, PlayerConnection, frame_packet},
+    player::Player,
+};
 
 #[derive(Debug, Clone)]
 pub struct PlayerHandle {
     tx: mpsc::UnboundedSender<Command>,
+    writer: mpsc::Sender<Outgoing>,
+    server_enryption_multiple: Arc<AtomicU8>,
+    slow_consumer: Arc<AtomicBool>,
 }
 
 impl PlayerHandle {
@@ -38,11 +50,20 @@ impl PlayerHandle {
         db: crate::db::DbHandle,
         saver: crate::character_saver::CharacterSaverHandle,
     ) -> Self {
+        let connection = PlayerConnection::new(socket);
+        let writer = connection.writer.clone();
+        let server_enryption_multiple = connection.server_enryption_multiple.clone();
+
         let (tx, rx) = mpsc::unbounded_channel();
-        let player = Player::new(id, socket, ip, connected_at, rx, world, db, saver);
+        let player = Player::new(id, connection, ip, connected_at, rx, world, db, saver);
         tokio::spawn(run_player(player));
 
-        Self { tx }
+        Self {
+            tx,
+            writer,
+            server_enryption_multiple,
+            slow_consumer: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn add_guild_creation_player(&self, player_id: i32, name: String) {
@@ -188,7 +209,16 @@ impl PlayerHandle {
     }
 
     pub fn send_buf(&self, action: PacketAction, family: PacketFamily, buf: Bytes) {
-        let _ = self.tx.send(Command::Send(action, family, buf));
+        let server_enryption_multiple = self.server_enryption_multiple.load(Ordering::Relaxed);
+        let Some(frame) = frame_packet(action, family, buf, server_enryption_multiple) else {
+            return;
+        };
+
+        match self.writer.try_send(Outgoing::Frame(frame)) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => self.close_slow_consumer(),
+            Err(mpsc::error::TrySendError::Closed(_)) => {}
+        }
     }
 
     pub async fn send_buf_await(
@@ -197,12 +227,31 @@ impl PlayerHandle {
         family: PacketFamily,
         buf: Bytes,
     ) -> Result<(), String> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::SendAwait(action, family, buf, tx));
-        timeout(LONG_REQUEST_TIMEOUT, rx)
-            .await
-            .map_err(|_| "Timed out waiting for send packet".to_string())?
-            .map_err(|_| "Failed to send packet. Channel closed".to_string())
+        let server_enryption_multiple = self.server_enryption_multiple.load(Ordering::Relaxed);
+        let Some(frame) = frame_packet(action, family, buf, server_enryption_multiple) else {
+            return Ok(());
+        };
+
+        match timeout(
+            LONG_REQUEST_TIMEOUT,
+            self.writer.send(Outgoing::Frame(frame)),
+        )
+        .await
+        {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err("Failed to send packet. Channel closed".to_string()),
+            Err(_) => {
+                self.close_slow_consumer();
+                Err("Timed out waiting for send packet".to_string())
+            }
+        }
+    }
+
+    fn close_slow_consumer(&self) {
+        if !self.slow_consumer.swap(true, Ordering::Relaxed) {
+            tracing::warn!("player command queue is full, closing connection as a slow consumer");
+            self.close("slow consumer".to_string());
+        }
     }
 
     pub fn send<T>(&self, action: PacketAction, family: PacketFamily, packet: &T)
@@ -280,23 +329,23 @@ async fn run_player(mut player: Player) {
 
     loop {
         tokio::select! {
-            result = player.bus.recv() => match result {
-                Some(Ok(packet)) => {
-                    player.queue.get_mut().push_back(packet);
+            result = player.packets.recv() => match result {
+                Some(IncomingFrame::Frame(raw)) => match player.bus.process_frame(raw) {
+                    Ok(packet) => player.handle_packet(packet).await,
+                    Err(e) => player.close(format!("{}", e)).await,
                 },
-                Some(Err(e)) => {
+                Some(IncomingFrame::Error(e)) => {
                     match e.kind() {
                         std::io::ErrorKind::BrokenPipe => {
                             player.close("Closed by peer".to_string()).await;
-                            break;
                         },
                         _ => {
                             player.close(format!("{}", e)).await;
-                            break;
                         }
                     }
                 },
                 None => {
+                    player.close("Closed by peer".to_string()).await;
                 }
             },
             Some(command) = player.rx.recv() => {
@@ -308,8 +357,26 @@ async fn run_player(mut player: Player) {
             break;
         }
 
-        if let Some(packet) = player.queue.get_mut().pop_front() {
-            player.handle_packet(packet).await;
+        if player.bus.overflowed {
+            player.close("slow consumer".to_string()).await;
+            break;
         }
+    }
+
+    player.reader_task.abort();
+
+    match player.writer.try_send(Outgoing::Close) {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            // The client is not reading and the queue is full, so there is no
+            // room for Close. Give the writer a short grace period to drain,
+            // then abort it rather than leaking the connection.
+            let writer_task = player.writer_task;
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                writer_task.abort();
+            });
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => {}
     }
 }

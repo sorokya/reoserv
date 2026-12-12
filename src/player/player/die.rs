@@ -20,11 +20,17 @@ impl Player {
             }
         };
 
-        character.map_id = 0;
-        character.coords = Coords { x: 0, y: 0 };
-
         let spawn_map = character.get_spawn_map();
         let spawn_coords = character.get_spawn_coords();
+
+        // The respawn warp leaves the death map, not the internal map 0
+        // (Packets.cpp:8272-8300, 8379).
+        if character.map_id != spawn_map {
+            character.left_map();
+        }
+
+        character.map_id = 0;
+        character.coords = Coords { x: 0, y: 0 };
 
         self.character = Some(character.clone());
 

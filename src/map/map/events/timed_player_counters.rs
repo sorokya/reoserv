@@ -6,6 +6,7 @@ use eolib::protocol::net::{
 use crate::{SETTINGS, world::ONE_SECOND};
 
 use super::super::Map;
+use super::super::quest::tick_quest_cooldown;
 
 /// The ghost-walk budget refills to this many steps.
 pub const GHOST_WALK_TOKENS: i32 = 2;
@@ -46,6 +47,8 @@ impl Map {
     /// HP/TP recover every `recover_rate` world ticks, both counted per player.
     pub fn timed_player_counters(&mut self) {
         let recover_rate = SETTINGS.load().world.recover_rate;
+
+        tick_quest_cooldown(&mut self.quest_cooldown);
 
         for character in self.characters.values_mut() {
             if ghost_refill_due(&mut character.ghost_token_ticks) {

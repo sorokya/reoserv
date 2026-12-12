@@ -104,7 +104,7 @@ impl Map {
                         description: state.description.to_owned(),
                         icon: QuestRequirementIcon::Kill,
                         progress: q.player_kills,
-                        target: if let Arg::Int(amount) = rule.args[1] {
+                        target: if let Arg::Int(amount) = rule.args[0] {
                             amount
                         } else {
                             0

@@ -85,6 +85,8 @@ impl Player {
                 }
             }
             "PlaySound" => {
+                // The original's OP_SOUND (40) is eolib's Music family, whose
+                // MusicPlayer packet is the sound effect (Packets.cpp:7069-7071).
                 if let Some(Arg::Int(sound_id)) = args.first() {
                     let _ = self
                         .bus
@@ -118,6 +120,11 @@ impl Player {
             "GiveExp" => {
                 if let Some(Arg::Int(amount)) = args.first() {
                     map.award_experience(self.id, *amount);
+                }
+            }
+            "RemoveExp" => {
+                if let Some(Arg::Int(amount)) = args.first() {
+                    map.remove_experience(self.id, *amount);
                 }
             }
             "GiveKarma" => {

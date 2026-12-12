@@ -432,8 +432,10 @@ impl Map {
 
         self.send_packet_near(&coords, PacketAction::Reply, PacketFamily::Avatar, packet);
 
+        let killed = target_character.hp == 0;
+
         if let Some(player) = target_character.player.as_ref() {
-            if target_character.hp == 0 {
+            if killed {
                 player.die();
             }
 
@@ -447,6 +449,11 @@ impl Map {
             );
 
             player.update_party_hp(target_character.get_hp_percentage());
+        }
+
+        // Only the attacker gets the player kill credit (Packets.cpp:9238).
+        if killed && let Some(attacker) = self.characters.get_mut(&player_id) {
+            attacker.killed_player();
         }
     }
 }

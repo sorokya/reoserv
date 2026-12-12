@@ -9,7 +9,7 @@ use eolib::protocol::{
     r#pub::{Element, ItemType},
 };
 use eolib::rng::Rng;
-use eoplus::Arg;
+use eoplus::{Arg, Rule};
 use std::{cmp, time::Instant};
 
 use crate::{
@@ -149,6 +149,26 @@ impl QuestProgress {
             Some((_, kills)) => *kills,
             None => 0,
         }
+    }
+
+    /// The original starts every quest state's counters at zero
+    /// (Packets.cpp:6950-6956).
+    pub fn reset_kill_counters(&mut self) {
+        self.npc_kills.clear();
+        self.player_kills = 0;
+    }
+
+    pub fn add_player_kill(&mut self) {
+        self.player_kills += 1;
+    }
+}
+
+/// A KilledPlayers rule's goal is its first argument, unlike KilledNpcs which
+/// keeps the npc id first and the goal second (Packets.cpp:6909-6915).
+fn player_kill_goal(rule: &Rule) -> Option<i32> {
+    match rule.args.first() {
+        Some(Arg::Int(goal)) => Some(*goal),
+        _ => None,
     }
 }
 
@@ -493,6 +513,52 @@ impl Character {
         }
     }
 
+    pub fn killed_player(&mut self) {
+        let mut quests_progressed = Vec::new();
+        let quest_db = QUEST_DB.load();
+        for progress in self.quests.iter_mut() {
+            let quest = match quest_db.get(&progress.id) {
+                Some(quest) => quest,
+                None => continue,
+            };
+
+            let state = match quest.states.get(progress.state as usize) {
+                Some(state) => state,
+                None => continue,
+            };
+
+            let rule = match state.rules.iter().find(|rule| rule.name == "KilledPlayers") {
+                Some(rule) => rule,
+                None => continue,
+            };
+
+            let required_kills = match player_kill_goal(rule) {
+                Some(kills) => kills,
+                None => continue,
+            };
+
+            progress.add_player_kill();
+
+            if progress.player_kills >= required_kills {
+                match quest
+                    .states
+                    .iter()
+                    .position(|state| state.name == rule.goto)
+                {
+                    Some(next_state) => {
+                        progress.state = next_state as i32;
+                        quests_progressed.push(progress.id);
+                    }
+                    None => return,
+                };
+            }
+        }
+
+        for quest_id in quests_progressed {
+            self.do_quest_actions(quest_id);
+        }
+    }
+
     pub fn entered_map(&mut self) {
         if self.last_ghost_pass_at.is_none() {
             self.last_ghost_pass_at = Some(Instant::now());
@@ -512,10 +578,55 @@ impl Character {
                 None => continue,
             };
 
-            let rule = match state.rules.iter().find(|rule| {
-                (rule.name == "EnterMap" && rule.args[0] == Arg::Int(map_id))
-                    || rule.name == "LeaveMap" && rule.args[0] != Arg::Int(map_id)
-            }) {
+            let rule = match state
+                .rules
+                .iter()
+                .find(|rule| rule.name == "EnterMap" && rule.args[0] == Arg::Int(map_id))
+            {
+                Some(rule) => rule,
+                None => continue,
+            };
+
+            match quest
+                .states
+                .iter()
+                .position(|state| state.name == rule.goto)
+            {
+                Some(next_state) => {
+                    progress.state = next_state as i32;
+                    quests_progressed.push(progress.id);
+                }
+                None => return,
+            };
+        }
+
+        for quest_id in quests_progressed {
+            self.do_quest_actions(quest_id);
+        }
+    }
+
+    /// LeaveMap is checked with the map being left, before the character moves
+    /// to the next one (Packets.cpp:8379).
+    pub fn left_map(&mut self) {
+        let mut quests_progressed = Vec::new();
+        let map_id = self.map_id;
+        let quest_db = QUEST_DB.load();
+        for progress in self.quests.iter_mut() {
+            let quest = match quest_db.get(&progress.id) {
+                Some(quest) => quest,
+                None => continue,
+            };
+
+            let state = match quest.states.get(progress.state as usize) {
+                Some(state) => state,
+                None => continue,
+            };
+
+            let rule = match state
+                .rules
+                .iter()
+                .find(|rule| rule.name == "LeaveMap" && rule.args[0] == Arg::Int(map_id))
+            {
                 Some(rule) => rule,
                 None => continue,
             };
@@ -583,8 +694,16 @@ impl Character {
     }
 
     fn do_quest_actions(&mut self, quest_id: i32) {
-        let state = match self.quests.iter().find(|progress| progress.id == quest_id) {
-            Some(progress) => progress.state,
+        let state = match self
+            .quests
+            .iter_mut()
+            .find(|progress| progress.id == quest_id)
+        {
+            Some(progress) => {
+                // A new state begins: its kill counters start over (Packets.cpp:6950-6956).
+                progress.reset_kill_counters();
+                progress.state
+            }
             None => return,
         };
 
@@ -678,7 +797,9 @@ impl Character {
 
 #[cfg(test)]
 mod tests {
-    use super::Character;
+    use eoplus::{Arg, Rule};
+
+    use super::{Character, QuestProgress, player_kill_goal};
 
     #[test]
     fn base_growth_matches_original_per_level() {
@@ -742,5 +863,46 @@ mod tests {
                 "level {level}"
             );
         }
+    }
+
+    #[test]
+    fn quest_state_change_resets_both_kill_counters() {
+        let mut progress = QuestProgress {
+            id: 1,
+            state: 2,
+            npc_kills: vec![(5, 3), (6, 1)],
+            player_kills: 4,
+            ..Default::default()
+        };
+
+        progress.reset_kill_counters();
+
+        assert!(progress.npc_kills.is_empty());
+        assert_eq!(progress.player_kills, 0);
+        assert_eq!(progress.state, 2);
+    }
+
+    #[test]
+    fn killed_players_goal_is_the_first_argument() {
+        let rule = Rule {
+            name: "KilledPlayers".to_string(),
+            args: vec![Arg::Int(3), Arg::Int(99)],
+            goto: "done".to_string(),
+        };
+
+        assert_eq!(player_kill_goal(&rule), Some(3));
+    }
+
+    #[test]
+    fn player_kills_count_towards_the_rule_goal() {
+        let mut progress = QuestProgress::default();
+        let goal = 3;
+
+        progress.add_player_kill();
+        progress.add_player_kill();
+        assert!(progress.player_kills < goal);
+
+        progress.add_player_kill();
+        assert!(progress.player_kills >= goal);
     }
 }

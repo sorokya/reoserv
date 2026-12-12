@@ -85,6 +85,13 @@ impl Player {
             }
         };
 
+        // Leaving the old map is what LeaveMap rules see, before the map id changes
+        // (Packets.cpp:8379). A local warp to the same map does not leave it, and
+        // map 0 is only the internal holding map used during a respawn.
+        if character.map_id > 0 && character.map_id != warp_session.map_id {
+            character.left_map();
+        }
+
         character.map_id = warp_session.map_id;
         character.coords = warp_session.coords;
         character.sit_state = SitState::Stand;

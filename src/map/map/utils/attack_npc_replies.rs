@@ -548,10 +548,10 @@ impl Map {
             }
         }
 
-        for gain in &exp_gains {
-            if let Some(character) = self.characters.get_mut(&gain.player_id) {
-                character.killed_npc(npc_id);
-            }
+        // Kills only count for the player who landed the killing blow, not the
+        // party members who shared the experience (Packets.cpp:9407, 9419).
+        if let Some(character) = self.characters.get_mut(&killer_player_id) {
+            character.killed_npc(npc_id);
         }
     }
 

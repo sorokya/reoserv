@@ -15,6 +15,7 @@ use eoplus::{Arg, Quest};
 use crate::{NPC_DB, QUEST_DB, SETTINGS, character::QuestProgress, utils::in_client_range};
 
 use super::super::Map;
+use super::try_take_quest_cooldown;
 
 impl Map {
     pub fn talk_to_quest_npc(
@@ -174,23 +175,29 @@ impl Map {
             },
         );
 
-        let messages = quest.states[progress.state as usize]
-            .actions
-            .iter()
-            .filter_map(|action| {
-                if action.name == "AddNpcChat" && action.args[0] == Arg::Int(npc_data.behavior_id) {
-                    Some(match &action.args[1] {
-                        Arg::Str(message) => message.to_owned(),
-                        _ => {
-                            tracing::error!("Invalid argument for AddNpcChat");
-                            return None;
-                        }
-                    })
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<String>>();
+        let messages = if try_take_quest_cooldown(&mut self.quest_cooldown) {
+            quest.states[progress.state as usize]
+                .actions
+                .iter()
+                .filter_map(|action| {
+                    if action.name == "AddNpcChat"
+                        && action.args[0] == Arg::Int(npc_data.behavior_id)
+                    {
+                        Some(match &action.args[1] {
+                            Arg::Str(message) => message.to_owned(),
+                            _ => {
+                                tracing::error!("Invalid argument for AddNpcChat");
+                                return None;
+                            }
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<String>>()
+        } else {
+            Vec::new()
+        };
 
         if !messages.is_empty() {
             let packet = QuestReportServerPacket {

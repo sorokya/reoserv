@@ -46,6 +46,7 @@ pub struct Map {
     wedding: Option<Wedding>,
     wedding_ticks: i32,
     evacuate_ticks: Option<i32>,
+    quest_cooldown: i32,
     rng: Rng,
 }
 
@@ -147,6 +148,7 @@ impl Map {
             wedding: None,
             wedding_ticks: 0,
             evacuate_ticks: None,
+            quest_cooldown: 0,
             rng: new_seeded_rng(),
         }
     }
@@ -370,6 +372,10 @@ impl Map {
             Command::GiveKarma { player_id, amount } => self.give_karma(player_id, amount),
 
             Command::RemoveKarma { player_id, amount } => self.remove_karma(player_id, amount),
+
+            Command::RemoveExperience { player_id, amount } => {
+                self.remove_experience(player_id, amount)
+            }
 
             Command::LoseItem {
                 player_id,

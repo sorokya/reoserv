@@ -203,6 +203,10 @@ pub enum Command {
         player_id: i32,
         amount: i32,
     },
+    RemoveExperience {
+        player_id: i32,
+        amount: i32,
+    },
     LoseItem {
         player_id: i32,
         item_id: i32,
@@ -611,6 +615,7 @@ impl Command {
             Command::SpawnItemAtFeet { .. } => "SpawnItemAtFeet",
             Command::GiveKarma { .. } => "GiveKarma",
             Command::RemoveKarma { .. } => "RemoveKarma",
+            Command::RemoveExperience { .. } => "RemoveExperience",
             Command::LoseItem { .. } => "LoseItem",
             Command::JoinGuild { .. } => "JoinGuild",
             Command::JukeboxTimer => "JukeboxTimer",

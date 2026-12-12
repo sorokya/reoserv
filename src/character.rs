@@ -254,9 +254,10 @@ impl Character {
 
     pub fn add_spell(&mut self, spell_id: i32) {
         if !self.has_spell(spell_id) {
+            // The original stores newly learned spells at level 0.
             self.spells.push(Spell {
                 id: spell_id,
-                level: 1,
+                level: 0,
             });
         }
     }

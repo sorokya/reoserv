@@ -1,7 +1,9 @@
 use std::cmp;
 
 use eolib::protocol::net::client::SpellTargetType;
-use eolib::protocol::net::server::{GroupHealTargetPlayer, SpellTargetGroupServerPacket};
+use eolib::protocol::net::server::{
+    GroupHealTargetPlayer, SpellReplyServerPacket, SpellTargetGroupServerPacket,
+};
 use eolib::protocol::{
     map::MapType,
     net::{
@@ -17,7 +19,7 @@ use eolib::protocol::{
 use crate::utils::in_client_range;
 use crate::{
     NPC_DB, SPELL_DB,
-    character::SpellTarget,
+    character::{Character, SpellTarget},
     formulas::{CombatKind, DamageInput},
     map::QUERY_RADIUS,
 };
@@ -84,6 +86,7 @@ impl Map {
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -143,6 +146,7 @@ impl Map {
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -269,6 +273,7 @@ impl Map {
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -394,6 +399,7 @@ impl Map {
         };
 
         if attacker.tp < spell_data.tp_cost {
+            send_not_enough_tp(attacker, spell_id);
             return;
         }
 
@@ -533,6 +539,9 @@ impl Map {
             };
 
         if tp < spell_data.tp_cost {
+            if let Some(character) = self.characters.get(&player_id) {
+                send_not_enough_tp(character, spell_id);
+            }
             return;
         }
 
@@ -636,5 +645,20 @@ impl Map {
 
             player.update_party_hp(target_character.get_hp_percentage());
         }
+    }
+}
+
+// The original tells the client that it could not pay the spell's TP cost.
+fn send_not_enough_tp(character: &Character, spell_id: i32) {
+    if let Some(player) = character.player.as_ref() {
+        player.send(
+            PacketAction::Reply,
+            PacketFamily::Spell,
+            &SpellReplyServerPacket {
+                spell_id,
+                hp: character.hp,
+                tp: character.tp,
+            },
+        );
     }
 }

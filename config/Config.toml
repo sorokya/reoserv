@@ -217,7 +217,9 @@ max_note_id = 36
 
 [combat]
 
-# Range of weapons, default is 1 if not specified
+# Weapon range overrides. An item listed here uses this range and arrow
+# requirement regardless of its graphic; unlisted weapons follow the original
+# graphic rules (bow/crossbow/gun 6 tiles, instruments 0, everything else 1).
 # arrows = false if the weapon does not require arrows
 weapon_ranges = [
   { weapon = 297, range = 5, arrows = true },

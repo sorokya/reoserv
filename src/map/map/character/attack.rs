@@ -118,6 +118,24 @@ impl Map {
 
         target_coords.retain(|c| c != &attacker.coords);
 
+        let is_pk_map = self.file.r#type == MapType::Pk;
+
+        // On a pk map players in reach are chosen before any npc, even when an
+        // npc stands on an earlier tile (or on the same tile).
+        if is_pk_map {
+            for coords in &target_coords {
+                if let Some((target_player_id, _)) =
+                    self.characters.iter().find(|(_, character)| {
+                        !character.hidden
+                            && character.coords == *coords
+                            && !party_player_ids.contains(&character.player_id.unwrap())
+                    })
+                {
+                    return Some(AttackTarget::Player(*target_player_id));
+                }
+            }
+        }
+
         for coords in target_coords {
             if let Some(npc) = self
                 .npcs
@@ -127,26 +145,23 @@ impl Map {
                 return Some(AttackTarget::Npc(npc.index));
             }
 
-            if let Some((target_player_id, _)) = self.characters.iter().find(|(_, character)| {
-                !character.hidden
-                    && character.coords == coords
-                    && !party_player_ids.contains(&character.player_id.unwrap())
-            }) {
-                if self.file.r#type == MapType::Pk {
-                    return Some(AttackTarget::Player(*target_player_id));
-                }
-
-                if self
+            if !is_pk_map
+                && let Some((target_player_id, _)) =
+                    self.characters.iter().find(|(_, character)| {
+                        !character.hidden
+                            && character.coords == coords
+                            && !party_player_ids.contains(&character.player_id.unwrap())
+                    })
+                && self
                     .arena_players
                     .iter()
                     .any(|arena_player| arena_player.player_id == player_id)
-                    && self
-                        .arena_players
-                        .iter()
-                        .any(|arena_player| arena_player.player_id == *target_player_id)
-                {
-                    return Some(AttackTarget::Player(*target_player_id));
-                }
+                && self
+                    .arena_players
+                    .iter()
+                    .any(|arena_player| arena_player.player_id == *target_player_id)
+            {
+                return Some(AttackTarget::Player(*target_player_id));
             }
         }
 
@@ -428,27 +443,36 @@ fn can_attack(character: &Character) -> bool {
         return true;
     }
 
-    if let Some(config) = SETTINGS
+    let item_db = ITEM_DB.load();
+
+    // A configured entry overrides the item file, otherwise every bow (the
+    // ranged subtype) needs arrows in the shield slot, as in the original.
+    let requires_arrows = match SETTINGS
         .load()
         .combat
         .weapon_ranges
         .iter()
         .find(|s| s.weapon == weapon)
     {
-        if !config.arrows {
-            return true;
-        }
+        Some(config) => config.arrows,
+        None => item_db
+            .items
+            .get(weapon as usize - 1)
+            .is_some_and(|data| data.subtype == ItemSubtype::Ranged),
+    };
 
-        let item_db = ITEM_DB.load();
-        let shield_data = match item_db.items.get(shield as usize - 1) {
-            Some(data) => data,
-            None => return false,
-        };
-
-        return shield_data.subtype == ItemSubtype::Arrows;
+    if !requires_arrows {
+        return true;
     }
 
-    true
+    if shield <= 0 {
+        return false;
+    }
+
+    item_db
+        .items
+        .get(shield as usize - 1)
+        .is_some_and(|data| data.subtype == ItemSubtype::Arrows)
 }
 
 fn get_weapon_range(character: &Character) -> i32 {
@@ -457,6 +481,7 @@ fn get_weapon_range(character: &Character) -> i32 {
         return 1;
     }
 
+    // A configured entry overrides the weapon graphic's reach.
     if let Some(config) = SETTINGS
         .load()
         .combat
@@ -467,5 +492,46 @@ fn get_weapon_range(character: &Character) -> i32 {
         return config.range;
     }
 
-    1
+    let item_db = ITEM_DB.load();
+    match item_db.items.get(weapon as usize - 1) {
+        Some(data) => weapon_range_for_graphic(data.spec1),
+        None => 1,
+    }
+}
+
+// The weapon's doll graphic decides its reach in the original: bows,
+// crossbows, guns and scavenger bows reach 6 tiles, the two instruments do
+// not hit at all, and everything else reaches 1 tile.
+fn weapon_range_for_graphic(graphic_id: i32) -> i32 {
+    match graphic_id {
+        42 | 43 | 58 | 73 => 6,
+        49 | 50 => 0,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::weapon_range_for_graphic;
+
+    #[test]
+    fn bows_crossbows_guns_and_scav_bows_reach_six() {
+        for graphic_id in [42, 43, 58, 73] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 6);
+        }
+    }
+
+    #[test]
+    fn instruments_do_not_reach() {
+        for graphic_id in [49, 50] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 0);
+        }
+    }
+
+    #[test]
+    fn other_weapons_reach_one() {
+        for graphic_id in [0, 1, 41, 44, 57, 59, 72, 74] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 1);
+        }
+    }
 }

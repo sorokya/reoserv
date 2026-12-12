@@ -354,6 +354,9 @@ impl Map {
             Command::GetRidAndSize { respond_to } => {
                 self.get_rid_and_size(respond_to);
             }
+            Command::CountOpenNeighbors { coords, respond_to } => {
+                let _ = respond_to.send(self.count_open_neighbors(&coords));
+            }
             Command::GetPlayerCount { respond_to, filter } => {
                 let _ = respond_to.send(self.characters.values().filter(|c| filter(c)).count());
             }

@@ -128,11 +128,18 @@ impl WorldHandle {
         let _ = self.tx.send(Command::RemovePendingLogin { account_id });
     }
 
-    pub fn add_character(&self, player_id: i32, name: String, guild_tag: Option<String>) {
+    pub fn add_character(
+        &self,
+        player_id: i32,
+        name: String,
+        guild_tag: Option<String>,
+        hdid: String,
+    ) {
         let _ = self.tx.send(Command::AddCharacter {
             player_id,
             name,
             guild_tag,
+            hdid,
         });
     }
 

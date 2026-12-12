@@ -46,7 +46,12 @@ impl Player {
                 return true;
             }
         };
-        if player_count >= SETTINGS.load().server.max_players {
+        if player_count > SETTINGS.load().server.max_players
+            && !crate::connection_log::is_reserved_ip(
+                &self.ip,
+                &SETTINGS.load().server.reserved_ips,
+            )
+        {
             let _ = self
                 .bus
                 .send(
@@ -111,6 +116,21 @@ impl Player {
             }
         }
 
+        // boxed in on all four sides: move to the rescue spot, as the original
+        if let Some(map) = registry::get_map(character.map_id) {
+            match map.count_open_neighbors(character.coords).await {
+                Ok(0) => {
+                    character.map_id = SETTINGS.load().rescue.map;
+                    character.coords = Coords {
+                        x: SETTINGS.load().rescue.x,
+                        y: SETTINGS.load().rescue.y,
+                    };
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("Failed to count open neighbors: {}", e),
+            }
+        }
+
         let select_character = match self.get_welcome_request_data(&character).await {
             Ok(select_character) => select_character,
             Err(e) => {
@@ -120,8 +140,12 @@ impl Player {
             }
         };
 
-        self.world
-            .add_character(self.id, character.name.clone(), character.guild_tag.clone());
+        self.world.add_character(
+            self.id,
+            character.name.clone(),
+            character.guild_tag.clone(),
+            self.hdid.clone().unwrap_or_default(),
+        );
 
         self.record_character(&character);
         self.character = Some(character);

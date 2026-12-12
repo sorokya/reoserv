@@ -152,8 +152,9 @@ impl World {
                 player_id,
                 name,
                 guild_tag,
+                hdid,
             } => {
-                self.players.add_character(player_id, name);
+                self.players.add_character(player_id, name, hdid);
                 if let Some(guild_tag) = guild_tag {
                     match self.guilds.get_mut(&guild_tag) {
                         Some(guild) => {

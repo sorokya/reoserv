@@ -1,21 +1,24 @@
 use eolib::{
     data::{EoReader, EoSerialize},
-    protocol::net::{
-        PacketAction, PacketFamily,
-        client::{
-            CharacterCreateClientPacket, CharacterRemoveClientPacket, CharacterRequestClientPacket,
-            CharacterTakeClientPacket,
-        },
-        server::{
-            CharacterPlayerServerPacket, CharacterReply, CharacterReplyServerPacket,
-            CharacterReplyServerPacketReplyCodeData,
-            CharacterReplyServerPacketReplyCodeDataDefault,
-            CharacterReplyServerPacketReplyCodeDataDeleted,
-            CharacterReplyServerPacketReplyCodeDataExists,
-            CharacterReplyServerPacketReplyCodeDataFull,
-            CharacterReplyServerPacketReplyCodeDataFull3,
-            CharacterReplyServerPacketReplyCodeDataNotApproved,
-            CharacterReplyServerPacketReplyCodeDataOk,
+    protocol::{
+        Gender,
+        net::{
+            PacketAction, PacketFamily,
+            client::{
+                CharacterCreateClientPacket, CharacterRemoveClientPacket,
+                CharacterRequestClientPacket, CharacterTakeClientPacket,
+            },
+            server::{
+                CharacterPlayerServerPacket, CharacterReply, CharacterReplyServerPacket,
+                CharacterReplyServerPacketReplyCodeData,
+                CharacterReplyServerPacketReplyCodeDataDefault,
+                CharacterReplyServerPacketReplyCodeDataDeleted,
+                CharacterReplyServerPacketReplyCodeDataExists,
+                CharacterReplyServerPacketReplyCodeDataFull,
+                CharacterReplyServerPacketReplyCodeDataFull3,
+                CharacterReplyServerPacketReplyCodeDataNotApproved,
+                CharacterReplyServerPacketReplyCodeDataOk,
+            },
         },
     },
 };
@@ -29,7 +32,7 @@ use crate::{
         ClientState,
         player::account::{get_character_list, get_num_of_characters},
     },
-    utils::validate_character_name,
+    utils::{is_deep, validate_character_name},
     word_filter::passes_word_filter,
 };
 
@@ -49,11 +52,16 @@ impl Player {
             return;
         }
 
-        if create.hair_color < 0
-            || create.hair_color > SETTINGS.load().character.max_hair_color
-            || create.hair_style < 0
-            || create.hair_style > SETTINGS.load().character.max_hair_style
-        {
+        if !valid_creation_appearance(
+            create.gender,
+            create.hair_style,
+            create.hair_color,
+            create.skin,
+            is_deep(&self.version),
+            SETTINGS.load().character.max_skin,
+            SETTINGS.load().character.max_hair_style,
+            SETTINGS.load().character.max_hair_color,
+        ) {
             return;
         }
 
@@ -160,7 +168,13 @@ impl Player {
 
         tracing::info!("New character: {}", create.name);
 
-        let characters = match get_character_list(&self.db, self.account_id).await {
+        let characters = match get_character_list(
+            &self.db,
+            self.account_id,
+            SETTINGS.load().account.max_characters,
+        )
+        .await
+        {
             Ok(characters) => characters,
             Err(e) => {
                 self.close(format!("Error getting character list: {}", e))
@@ -240,7 +254,13 @@ impl Player {
             return;
         }
 
-        let characters = match get_character_list(&self.db, self.account_id).await {
+        let characters = match get_character_list(
+            &self.db,
+            self.account_id,
+            SETTINGS.load().account.max_characters,
+        )
+        .await
+        {
             Ok(characters) => characters,
             Err(e) => {
                 self.close(format!("Error getting character list: {}", e))
@@ -397,5 +417,126 @@ pub async fn character_exists(
     {
         Some(_) => Ok(true),
         _ => Ok(false),
+    }
+}
+
+/// The original's create-screen ranges: gender 0-1, hair style 1-20 and hair
+/// colour 0-9 for 0.0.28 (`CreateMinHairStyle`, `CreateHairStyles`), and skin
+/// below 4 (`CreateSkins`). Deep clients may use the server's wider settings.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn valid_creation_appearance(
+    gender: Gender,
+    hair_style: i32,
+    hair_color: i32,
+    skin: i32,
+    is_deep: bool,
+    max_skin: i32,
+    max_hair_style: i32,
+    max_hair_color: i32,
+) -> bool {
+    let (min_hair_style, max_hair_style, skin_limit) = if is_deep {
+        (0, max_hair_style, max_skin + 1)
+    } else {
+        (1, max_hair_style, 4)
+    };
+
+    matches!(gender, Gender::Female | Gender::Male)
+        && (min_hair_style..=max_hair_style).contains(&hair_style)
+        && (0..=max_hair_color).contains(&hair_color)
+        && (0..skin_limit).contains(&skin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn original_creation_ranges() {
+        assert!(valid_creation_appearance(
+            Gender::Female,
+            1,
+            0,
+            0,
+            false,
+            11,
+            20,
+            9
+        ));
+        assert!(valid_creation_appearance(
+            Gender::Male,
+            20,
+            9,
+            3,
+            false,
+            11,
+            20,
+            9
+        ));
+    }
+
+    #[test]
+    fn original_creation_rejects_out_of_range_values() {
+        // bald is a deep-client option only
+        assert!(!valid_creation_appearance(
+            Gender::Female,
+            0,
+            0,
+            0,
+            false,
+            11,
+            20,
+            9
+        ));
+        assert!(valid_creation_appearance(
+            Gender::Female,
+            0,
+            0,
+            0,
+            true,
+            11,
+            20,
+            9
+        ));
+        // 0.0.28 has four skins
+        assert!(!valid_creation_appearance(
+            Gender::Female,
+            1,
+            0,
+            4,
+            false,
+            11,
+            20,
+            9
+        ));
+        assert!(!valid_creation_appearance(
+            Gender::Female,
+            21,
+            0,
+            0,
+            false,
+            11,
+            20,
+            9
+        ));
+        assert!(!valid_creation_appearance(
+            Gender::Female,
+            1,
+            10,
+            0,
+            false,
+            11,
+            20,
+            9
+        ));
+        assert!(!valid_creation_appearance(
+            Gender::Unrecognized(2),
+            1,
+            0,
+            0,
+            false,
+            11,
+            20,
+            9
+        ));
     }
 }

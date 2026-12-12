@@ -1,33 +1,29 @@
-use std::time::Duration;
-
 use chrono::Utc;
 
-use crate::db::{DbHandle, insert_params};
+use crate::{
+    ban::ban_minutes_remaining,
+    db::{DbHandle, insert_params},
+};
+
+use super::normalize_account_name;
 
 pub async fn account_banned(db: &DbHandle, name: &str) -> anyhow::Result<bool> {
-    let row = match db
-        .query_one(&insert_params(
-            include_str!("../../../sql/get_account_ban_duration.sql"),
-            &[("name", &name.to_string())],
-        ))
-        .await?
-    {
-        Some(row) => row,
-        _ => {
-            return Ok(false);
-        }
-    };
+    let name = normalize_account_name(name);
 
-    let duration = row.get_int(0).unwrap();
-    // 0 = permanent
-    if duration == 0 {
-        return Ok(true);
-    }
+    let bans = db
+        .query_map(
+            &insert_params(
+                include_str!("../../../sql/get_account_ban_duration.sql"),
+                &[("name", &name)],
+            ),
+            |row| (row.get_int(0).unwrap_or_default(), row.get_date(1)),
+        )
+        .await?;
 
     let now = Utc::now().naive_utc();
-    let created_at = row.get_date(1).unwrap();
-    let expires_at = created_at + Duration::from_mins(duration as u64);
-    let diff = expires_at - now;
-    let remaining = diff.num_minutes();
-    Ok(remaining > 0)
+    Ok(bans.into_iter().any(|(duration, created_at)| {
+        created_at
+            .and_then(|created_at| ban_minutes_remaining(duration, created_at, now))
+            .is_some()
+    }))
 }

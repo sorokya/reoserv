@@ -21,6 +21,7 @@ pub enum Command {
         player_id: i32,
         name: String,
         guild_tag: Option<String>,
+        hdid: String,
     },
     AddGuildMember {
         player_id: i32,

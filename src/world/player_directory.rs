@@ -93,6 +93,7 @@ pub struct PlayerEntry {
     pub state: ClientState,
     pub profile: Option<PlayerProfile>,
     pub party_request: PartyRequest,
+    pub hdid: String,
 }
 
 /// World-owned index of online players and their character profiles.
@@ -118,6 +119,7 @@ impl PlayerDirectory {
                 state: ClientState::Uninitialized,
                 profile: None,
                 party_request: PartyRequest::None,
+                hdid: String::new(),
             },
         );
     }
@@ -149,7 +151,10 @@ impl PlayerDirectory {
         self.players.len()
     }
 
-    pub fn add_character(&mut self, player_id: i32, name: String) {
+    pub fn add_character(&mut self, player_id: i32, name: String, hdid: String) {
+        if let Some(entry) = self.players.get_mut(&player_id) {
+            entry.hdid = hdid;
+        }
         self.characters.insert(name, player_id);
     }
 
@@ -174,6 +179,14 @@ impl PlayerDirectory {
             .get(name)
             .and_then(|player_id| self.players.get(player_id))
             .map(|entry| entry.handle.clone())
+    }
+
+    pub fn hdid_by_name(&self, name: &str) -> String {
+        self.characters
+            .get(name)
+            .and_then(|player_id| self.players.get(player_id))
+            .map(|entry| entry.hdid.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_state(&mut self, player_id: i32, state: ClientState) {
@@ -233,7 +246,7 @@ mod tests {
     #[test]
     fn insert_update_and_remove() {
         let mut directory = PlayerDirectory::new();
-        directory.add_character(7, "PlayerOne".to_string());
+        directory.add_character(7, "PlayerOne".to_string(), String::new());
         directory.insert(7, PlayerHandle::test_handle());
 
         assert!(directory.contains_key(&7));
@@ -259,7 +272,7 @@ mod tests {
     #[test]
     fn profile_update_reindexes_renamed_character() {
         let mut directory = PlayerDirectory::new();
-        directory.add_character(1, "alice".to_string());
+        directory.add_character(1, "alice".to_string(), String::new());
         directory.insert(1, PlayerHandle::test_handle());
 
         directory.set_profile(
@@ -324,7 +337,7 @@ mod tests {
     #[test]
     fn profile_only_reindexes_when_name_changes() {
         let mut directory = PlayerDirectory::new();
-        directory.add_character(1, "alice".to_string());
+        directory.add_character(1, "alice".to_string(), String::new());
         directory.insert(1, PlayerHandle::test_handle());
 
         directory.set_profile(

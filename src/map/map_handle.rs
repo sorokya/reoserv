@@ -344,6 +344,18 @@ impl MapHandle {
             .map_err(|_| "Failed to get rid and size. Channel closed".to_string())
     }
 
+    pub async fn count_open_neighbors(&self, coords: Coords) -> Result<i32, String> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Command::CountOpenNeighbors {
+            coords,
+            respond_to: tx,
+        });
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for count open neighbors".to_string())?
+            .map_err(|_| "Failed to count open neighbors. Channel closed".to_string())
+    }
+
     pub async fn get_player_count(&self, filter: fn(&Character) -> bool) -> Result<usize, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerCount {

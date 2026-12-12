@@ -21,6 +21,7 @@ use once_cell::sync::Lazy;
 #[macro_use]
 mod utils;
 mod arenas;
+mod ban;
 mod character;
 mod character_saver;
 mod config_watcher;

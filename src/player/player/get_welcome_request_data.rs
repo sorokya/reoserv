@@ -39,14 +39,18 @@ impl Player {
 
         let (esf_rid, esf_length) = { (spell_db.rid, spell_db.skills.len() as i32) };
 
+        let config = SETTINGS.load();
         let settings = ServerSettings {
-            jail_map: SETTINGS.load().jail.map,
-            rescue_map: 4,
-            rescue_coords: Coords { x: 24, y: 24 },
-            spy_and_light_guide_flood_rate: 10,
-            guardian_flood_rate: 10,
-            game_master_flood_rate: 10,
-            high_game_master_flood_rate: 0,
+            jail_map: config.jail.map,
+            rescue_map: config.rescue.map,
+            rescue_coords: Coords {
+                x: config.rescue.x,
+                y: config.rescue.y,
+            },
+            spy_and_light_guide_flood_rate: config.server.spy_and_light_guide_flood_rate,
+            guardian_flood_rate: config.server.guardian_flood_rate,
+            game_master_flood_rate: config.server.game_master_flood_rate,
+            high_game_master_flood_rate: config.server.high_game_master_flood_rate,
         };
 
         let session_id = self.generate_session_id();

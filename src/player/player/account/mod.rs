@@ -2,6 +2,7 @@ mod account_banned;
 pub(super) use account_banned::account_banned;
 mod account_exists;
 pub(super) use account_exists::account_exists;
+pub(super) use account_exists::normalize_account_name;
 mod get_character_list;
 pub(super) use get_character_list::get_character_list;
 mod get_num_of_characters;

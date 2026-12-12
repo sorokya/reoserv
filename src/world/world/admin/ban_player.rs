@@ -24,6 +24,8 @@ impl World {
             player.close("Player banned".to_string());
         }
 
+        let live_hdid = self.players.hdid_by_name(&victim_name);
+
         if !silent {
             self.broadcast_to_map_and_admins(
                 map_id,
@@ -63,6 +65,12 @@ impl World {
                 None => return,
             };
 
+            let hdid = if live_hdid.is_empty() {
+                row.get_string(2).unwrap_or_default()
+            } else {
+                live_hdid
+            };
+
             let duration = duration_str::parse(&duration);
 
             match db
@@ -71,6 +79,7 @@ impl World {
                     &[
                         ("account_id", &account_id),
                         ("ip", &ip),
+                        ("hdid", &hdid),
                         (
                             "duration",
                             &match duration {

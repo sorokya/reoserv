@@ -152,7 +152,7 @@ impl Player {
 
         match self
             .db
-            .execute(&insert_params(
+            .execute_returning_id(&insert_params(
                 include_str!("../../../sql/create_account.sql"),
                 &[
                     ("name", &username.to_string()),
@@ -166,22 +166,15 @@ impl Player {
             ))
             .await
         {
-            Ok(_) => {
-                tracing::info!("New account: {}", username);
+            Ok(Some(account_id)) => {
+                if account_id > i32::MAX as u64 {
+                    self.close("Account ID overflow".to_string()).await;
+                    return;
+                }
 
-                self.account_id = match self.db.get_last_insert_id().await {
-                    Some(account_id) => {
-                        if account_id > i32::MAX as u64 {
-                            self.close("Account ID overflow".to_string()).await;
-                            return;
-                        }
-                        account_id as i32
-                    }
-                    None => {
-                        self.close("Error getting last insert id".to_string()).await;
-                        return;
-                    }
-                };
+                self.account_id = account_id as i32;
+
+                tracing::info!("New account: {}", username);
 
                 self.record_action(Action::AccountCreated);
 
@@ -198,6 +191,9 @@ impl Player {
                         },
                     )
                     .await;
+            }
+            Ok(None) => {
+                self.close("Error getting last insert id".to_string()).await;
             }
             Err(e) => {
                 self.close(format!("Error creating account: {}", e)).await;

@@ -1,6 +1,6 @@
 use tokio::sync::mpsc::{self, UnboundedSender};
 
-use super::{Command, Connection, Db, IntoDbRequest};
+use super::{Command, Connection, Db, DbTransaction, IntoDbRequest};
 
 #[derive(Debug, Clone)]
 pub struct DbHandle {
@@ -19,10 +19,25 @@ impl DbHandle {
     where
         Q: IntoDbRequest + ?Sized,
     {
+        self.execute_returning_id(query).await.map(|_| ())
+    }
+
+    /// Executes a statement and returns the insert id produced by that same statement.
+    pub async fn execute_returning_id<Q>(&self, query: &Q) -> anyhow::Result<Option<u64>>
+    where
+        Q: IntoDbRequest + ?Sized,
+    {
         let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
         let _ = self
             .tx
             .send(Command::Execute(query.to_db_request(), resp_tx));
+        resp_rx.await?
+    }
+
+    /// Runs a unit of work inside a single transaction on the database actor.
+    pub async fn transaction(&self, transaction: Box<dyn DbTransaction>) -> anyhow::Result<()> {
+        let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
+        let _ = self.tx.send(Command::Transaction(transaction, resp_tx));
         resp_rx.await?
     }
 
@@ -86,31 +101,6 @@ impl DbHandle {
     {
         let row = self.query_one(query).await?;
         Ok(row.and_then(|r| r.get_date(0)))
-    }
-
-    pub async fn start_transaction(&self) -> anyhow::Result<()> {
-        let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Command::StartTransaction(resp_tx));
-        resp_rx.await?
-    }
-
-    pub async fn commit_transaction(&self) -> anyhow::Result<()> {
-        let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Command::CommitTransaction(resp_tx));
-        resp_rx.await?
-    }
-
-    pub async fn get_last_insert_id(&self) -> Option<u64> {
-        let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Command::GetLastInsertId(resp_tx));
-        resp_rx.await.ok().flatten()
-    }
-
-    #[allow(dead_code)]
-    pub async fn rollback_transaction(&self) -> anyhow::Result<()> {
-        let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Command::RollbackTransaction(resp_tx));
-        resp_rx.await?
     }
 }
 

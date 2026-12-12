@@ -1408,17 +1408,17 @@ async fn create_guild(
     name: &str,
     description: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    db.execute(&insert_params(
-        include_str!("../../../sql/create_guild.sql"),
-        &[
-            ("tag", &tag.to_string()),
-            ("name", &name.to_string()),
-            ("description", &description.to_string()),
-        ],
-    ))
-    .await?;
-
-    let guild_id = db.get_last_insert_id().await.unwrap();
+    let guild_id = db
+        .execute_returning_id(&insert_params(
+            include_str!("../../../sql/create_guild.sql"),
+            &[
+                ("tag", &tag.to_string()),
+                ("name", &name.to_string()),
+                ("description", &description.to_string()),
+            ],
+        ))
+        .await?
+        .ok_or("Failed to get new guild id")?;
 
     db.execute(&insert_params(
         include_str!("../../../sql/create_guild_ranks.sql"),

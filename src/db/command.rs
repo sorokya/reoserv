@@ -1,13 +1,21 @@
+use std::{future::Future, pin::Pin};
+
 use tokio::sync::oneshot;
 
-use crate::db::{DbRequest, Row};
+use crate::db::{Db, DbRequest, Row};
+
+pub type TransactionFuture<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + 'a>>;
+
+/// A unit of work that the database actor executes inside a single transaction.
+///
+/// The actor runs the whole body before handling another command, so statements from different
+/// transactions can never interleave on the shared connection.
+pub trait DbTransaction: Send + 'static {
+    fn run<'a>(self: Box<Self>, db: &'a mut Db) -> TransactionFuture<'a>;
+}
 
 pub enum Command {
-    Execute(DbRequest, oneshot::Sender<anyhow::Result<()>>),
+    Execute(DbRequest, oneshot::Sender<anyhow::Result<Option<u64>>>),
     Query(DbRequest, oneshot::Sender<anyhow::Result<Vec<Row>>>),
-    StartTransaction(oneshot::Sender<anyhow::Result<()>>),
-    CommitTransaction(oneshot::Sender<anyhow::Result<()>>),
-    #[allow(dead_code)]
-    RollbackTransaction(oneshot::Sender<anyhow::Result<()>>),
-    GetLastInsertId(oneshot::Sender<Option<u64>>),
+    Transaction(Box<dyn DbTransaction>, oneshot::Sender<anyhow::Result<()>>),
 }

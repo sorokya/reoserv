@@ -4,17 +4,33 @@ use crate::db::{db::is_mysql_connection_closed, params::sqlite_named_params};
 impl Db {
     #[tracing::instrument(name = "db_execute", skip_all, fields(sql = %query), level = "debug")]
     pub async fn execute(&mut self, query: &str) -> anyhow::Result<()> {
-        let result = self.execute_inner(query).await;
-        self.with_transaction_rollback(result).await
+        self.execute_returning_id(query).await.map(|_| ())
     }
 
     #[tracing::instrument(name = "db_execute_prepared", skip_all, level = "debug")]
     pub async fn execute_prepared(&mut self, query: &PreparedQuery) -> anyhow::Result<()> {
+        self.execute_prepared_returning_id(query).await.map(|_| ())
+    }
+
+    /// Executes a statement and returns the insert id produced by that statement, if any.
+    ///
+    /// The id is captured on the same connection in the same actor turn as the statement, so
+    /// no other command can run between the insert and reading the id.
+    pub async fn execute_returning_id(&mut self, query: &str) -> anyhow::Result<Option<u64>> {
+        let result = self.execute_inner(query).await;
+        self.with_transaction_rollback(result).await
+    }
+
+    /// Executes a prepared statement and returns the insert id produced by that statement.
+    pub async fn execute_prepared_returning_id(
+        &mut self,
+        query: &PreparedQuery,
+    ) -> anyhow::Result<Option<u64>> {
         let result = self.execute_prepared_inner(query).await;
         self.with_transaction_rollback(result).await
     }
 
-    pub(super) async fn execute_inner(&mut self, query: &str) -> anyhow::Result<()> {
+    pub(super) async fn execute_inner(&mut self, query: &str) -> anyhow::Result<Option<u64>> {
         match self.try_execute_inner(query).await {
             Err(e) if is_mysql_connection_closed(&e) => {
                 self.reconnect_mysql().await?;
@@ -24,31 +40,23 @@ impl Db {
         }
     }
 
-    async fn try_execute_inner(&mut self, query: &str) -> anyhow::Result<()> {
-        let last_insert_id_update = match self.connection {
+    async fn try_execute_inner(&mut self, query: &str) -> anyhow::Result<Option<u64>> {
+        match self.connection {
             crate::db::Connection::Mysql(ref mut mysql) => {
                 Self::execute_mysql_raw(&mut mysql.conn, query).await?;
-                Some(mysql.conn.last_insert_id())
+                Ok(mysql.conn.last_insert_id().filter(|id| *id > 0))
             }
             crate::db::Connection::Sqlite(ref mut conn) => {
                 Self::execute_sqlite_raw(conn, query)?;
-                let last_id = conn.last_insert_rowid();
-                if last_id > 0 {
-                    Some(Some(last_id as u64))
-                } else {
-                    None
-                }
+                Ok(nonzero(conn.last_insert_rowid() as u64))
             }
-        };
-
-        if let Some(last_insert_id) = last_insert_id_update {
-            self.last_insert_id = last_insert_id;
         }
-
-        Ok(())
     }
 
-    async fn execute_prepared_inner(&mut self, query: &PreparedQuery) -> anyhow::Result<()> {
+    async fn execute_prepared_inner(
+        &mut self,
+        query: &PreparedQuery,
+    ) -> anyhow::Result<Option<u64>> {
         match self.try_execute_prepared_inner(query).await {
             Err(e) if is_mysql_connection_closed(&e) => {
                 self.reconnect_mysql().await?;
@@ -58,28 +66,20 @@ impl Db {
         }
     }
 
-    async fn try_execute_prepared_inner(&mut self, query: &PreparedQuery) -> anyhow::Result<()> {
-        let last_insert_id_update = match self.connection {
+    async fn try_execute_prepared_inner(
+        &mut self,
+        query: &PreparedQuery,
+    ) -> anyhow::Result<Option<u64>> {
+        match self.connection {
             crate::db::Connection::Mysql(ref mut mysql) => {
                 Self::execute_mysql_prepared(&mut mysql.conn, query).await?;
-                Some(mysql.conn.last_insert_id())
+                Ok(mysql.conn.last_insert_id().filter(|id| *id > 0))
             }
             crate::db::Connection::Sqlite(ref mut conn) => {
                 Self::execute_sqlite_prepared(conn, query)?;
-                let last_id = conn.last_insert_rowid();
-                if last_id > 0 {
-                    Some(Some(last_id as u64))
-                } else {
-                    None
-                }
+                Ok(nonzero(conn.last_insert_rowid() as u64))
             }
-        };
-
-        if let Some(last_insert_id) = last_insert_id_update {
-            self.last_insert_id = last_insert_id;
         }
-
-        Ok(())
     }
 
     async fn execute_mysql_raw(conn: &mut mysql_async::Conn, query: &str) -> anyhow::Result<()> {
@@ -115,4 +115,8 @@ impl Db {
         stmt.execute(named_params.as_slice())?;
         Ok(())
     }
+}
+
+fn nonzero(value: u64) -> Option<u64> {
+    (value > 0).then_some(value)
 }

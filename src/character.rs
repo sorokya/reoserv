@@ -308,7 +308,9 @@ impl Character {
         db: &DbHandle,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if self.id > 0 {
-            self.update(db).await
+            let transaction = update::SaveCharacterTransaction::new(self.clone());
+            db.transaction(Box::new(transaction)).await?;
+            Ok(())
         } else {
             self.create(db).await
         }

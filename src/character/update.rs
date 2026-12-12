@@ -1,79 +1,90 @@
 use eolib::protocol::net::{Item, Spell};
 
-use crate::db::{DbHandle, insert_params};
+use crate::db::{Db, DbTransaction, TransactionFuture, insert_params};
 
 use super::{Character, QuestProgress};
 
+pub(super) struct SaveCharacterTransaction {
+    character: Character,
+}
+
+impl SaveCharacterTransaction {
+    pub(super) fn new(character: Character) -> Self {
+        Self { character }
+    }
+}
+
+impl DbTransaction for SaveCharacterTransaction {
+    fn run<'a>(self: Box<Self>, db: &'a mut Db) -> TransactionFuture<'a> {
+        Box::pin(async move { self.character.update_in_transaction(db).await })
+    }
+}
+
 impl Character {
-    pub async fn update(
-        &self,
-        db: &DbHandle,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    async fn update_in_transaction(&self, db: &mut Db) -> anyhow::Result<()> {
         let old_items = db
-            .query_map(
-                &insert_params(
-                    include_str!("../sql/get_character_inventory.sql"),
-                    &[("character_id", &self.id)],
-                ),
-                |row| Item {
-                    id: row.get_int(0).unwrap(),
-                    amount: row.get_int(1).unwrap(),
-                },
-            )
-            .await?;
+            .query_prepared(&insert_params(
+                include_str!("../sql/get_character_inventory.sql"),
+                &[("character_id", &self.id)],
+            ))
+            .await?
+            .into_iter()
+            .map(|row| Item {
+                id: row.get_int(0).unwrap(),
+                amount: row.get_int(1).unwrap(),
+            })
+            .collect::<Vec<_>>();
 
         let old_bank = db
-            .query_map(
-                &insert_params(
-                    include_str!("../sql/get_character_bank.sql"),
-                    &[("character_id", &self.id)],
-                ),
-                |row| Item {
-                    id: row.get_int(0).unwrap(),
-                    amount: row.get_int(1).unwrap(),
-                },
-            )
-            .await?;
+            .query_prepared(&insert_params(
+                include_str!("../sql/get_character_bank.sql"),
+                &[("character_id", &self.id)],
+            ))
+            .await?
+            .into_iter()
+            .map(|row| Item {
+                id: row.get_int(0).unwrap(),
+                amount: row.get_int(1).unwrap(),
+            })
+            .collect::<Vec<_>>();
 
         let old_spells = db
-            .query_map(
-                &insert_params(
-                    include_str!("../sql/get_character_spells.sql"),
-                    &[("character_id", &self.id)],
-                ),
-                |row| Spell {
-                    id: row.get_int(0).unwrap(),
-                    level: row.get_int(1).unwrap(),
-                },
-            )
-            .await?;
+            .query_prepared(&insert_params(
+                include_str!("../sql/get_character_spells.sql"),
+                &[("character_id", &self.id)],
+            ))
+            .await?
+            .into_iter()
+            .map(|row| Spell {
+                id: row.get_int(0).unwrap(),
+                level: row.get_int(1).unwrap(),
+            })
+            .collect::<Vec<_>>();
 
         let old_quests = db
-            .query_map(
-                &insert_params(
-                    include_str!("../sql/get_character_quest_progress.sql"),
-                    &[("character_id", &self.id)],
-                ),
-                |row| QuestProgress {
-                    id: row.get_int(0).unwrap(),
-                    ..Default::default()
-                },
-            )
-            .await?;
+            .query_prepared(&insert_params(
+                include_str!("../sql/get_character_quest_progress.sql"),
+                &[("character_id", &self.id)],
+            ))
+            .await?
+            .into_iter()
+            .map(|row| QuestProgress {
+                id: row.get_int(0).unwrap(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
 
         let old_auto_pickup = db
-            .query_map(
-                &insert_params(
-                    include_str!("../sql/get_character_auto_pickup.sql"),
-                    &[("character_id", &self.id)],
-                ),
-                |row| row.get_int(0).unwrap(),
-            )
-            .await?;
+            .query_prepared(&insert_params(
+                include_str!("../sql/get_character_auto_pickup.sql"),
+                &[("character_id", &self.id)],
+            ))
+            .await?
+            .into_iter()
+            .map(|row| row.get_int(0).unwrap())
+            .collect::<Vec<_>>();
 
-        db.start_transaction().await?;
-
-        db.execute(&insert_params(
+        db.execute_prepared(&insert_params(
             include_str!("../sql/update_character.sql"),
             &[
                 ("character_id", &self.id),
@@ -133,7 +144,7 @@ impl Character {
 
         for spell in &old_spells {
             if !self.has_spell(spell.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/delete_spell.sql"),
                     &[("character_id", &self.id), ("spell_id", &spell.id)],
                 ))
@@ -143,7 +154,7 @@ impl Character {
 
         for spell in &self.spells {
             if !old_spells.iter().any(|s| s.id == spell.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/create_spell.sql"),
                     &[
                         ("character_id", &self.id),
@@ -153,7 +164,7 @@ impl Character {
                 ))
                 .await?;
             } else {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/update_spell.sql"),
                     &[
                         ("character_id", &self.id),
@@ -167,7 +178,7 @@ impl Character {
 
         for item in &old_items {
             if !self.items.iter().any(|i| i.id == item.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/delete_inventory_item.sql"),
                     &[("character_id", &self.id), ("item_id", &item.id)],
                 ))
@@ -177,7 +188,7 @@ impl Character {
 
         for item in &self.items {
             if !old_items.iter().any(|i| i.id == item.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/create_inventory_item.sql"),
                     &[
                         ("character_id", &self.id),
@@ -187,7 +198,7 @@ impl Character {
                 ))
                 .await?;
             } else {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/update_inventory_item.sql"),
                     &[
                         ("character_id", &self.id),
@@ -201,7 +212,7 @@ impl Character {
 
         for item in &old_bank {
             if !self.bank.iter().any(|i| i.id == item.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/delete_bank_item.sql"),
                     &[("character_id", &self.id), ("item_id", &item.id)],
                 ))
@@ -211,7 +222,7 @@ impl Character {
 
         for item in &self.bank {
             if !old_bank.iter().any(|i| i.id == item.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/create_bank_item.sql"),
                     &[
                         ("character_id", &self.id),
@@ -221,7 +232,7 @@ impl Character {
                 ))
                 .await?;
             } else {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/update_bank_item.sql"),
                     &[
                         ("character_id", &self.id),
@@ -235,7 +246,7 @@ impl Character {
 
         for quest in &old_quests {
             if !self.quests.iter().any(|q| q.id == quest.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/delete_quest_progress.sql"),
                     &[("character_id", &self.id), ("quest_id", &quest.id)],
                 ))
@@ -260,7 +271,7 @@ impl Character {
             npc_kills.push('}');
 
             if !old_quests.iter().any(|q| q.id == quest.id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/create_quest_progress.sql"),
                     &[
                         ("character_id", &self.id),
@@ -274,7 +285,7 @@ impl Character {
                 ))
                 .await?;
             } else {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/update_quest_progress.sql"),
                     &[
                         ("character_id", &self.id),
@@ -292,7 +303,7 @@ impl Character {
 
         for item_id in &old_auto_pickup {
             if !self.auto_pickup_items.iter().any(|i| i == item_id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/delete_auto_pickup_item.sql"),
                     &[("character_id", &self.id), ("item_id", item_id)],
                 ))
@@ -302,15 +313,13 @@ impl Character {
 
         for item_id in &self.auto_pickup_items {
             if !old_auto_pickup.iter().any(|i| i == item_id) {
-                db.execute(&insert_params(
+                db.execute_prepared(&insert_params(
                     include_str!("../sql/create_auto_pickup_item.sql"),
                     &[("character_id", &self.id), ("item_id", item_id)],
                 ))
                 .await?;
             }
         }
-
-        db.commit_transaction().await?;
 
         Ok(())
     }

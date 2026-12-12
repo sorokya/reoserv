@@ -1,5 +1,5 @@
 mod command;
-pub use command::Command;
+pub use command::{Command, DbTransaction, TransactionFuture};
 #[allow(clippy::module_inception)]
 mod db;
 pub use db::Db;

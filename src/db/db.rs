@@ -9,7 +9,6 @@ pub struct Db {
     pub rx: UnboundedReceiver<Command>,
     connection: Connection,
     transaction_active: bool,
-    last_insert_id: Option<u64>,
 }
 
 mod execute;
@@ -22,7 +21,6 @@ impl Db {
             rx,
             connection,
             transaction_active: false,
-            last_insert_id: None,
         }
     }
 
@@ -30,8 +28,8 @@ impl Db {
         match command {
             Command::Execute(query, resp_tx) => {
                 let result = match query {
-                    DbRequest::Raw(query) => self.execute(&query).await,
-                    DbRequest::Prepared(query) => self.execute_prepared(&query).await,
+                    DbRequest::Raw(query) => self.execute_returning_id(&query).await,
+                    DbRequest::Prepared(query) => self.execute_prepared_returning_id(&query).await,
                 };
                 let _ = resp_tx.send(result);
             }
@@ -42,19 +40,8 @@ impl Db {
                 };
                 let _ = resp_tx.send(result);
             }
-            Command::GetLastInsertId(resp_tx) => {
-                let _ = resp_tx.send(self.last_insert_id);
-            }
-            Command::StartTransaction(resp_tx) => {
-                let result = self.start_transaction().await;
-                let _ = resp_tx.send(result);
-            }
-            Command::CommitTransaction(resp_tx) => {
-                let result = self.commit_transaction().await;
-                let _ = resp_tx.send(result);
-            }
-            Command::RollbackTransaction(resp_tx) => {
-                let result = self.rollback_transaction().await;
+            Command::Transaction(transaction, resp_tx) => {
+                let result = self.run_transaction(transaction).await;
                 let _ = resp_tx.send(result);
             }
         }
@@ -83,6 +70,14 @@ impl Db {
     }
 
     pub(super) async fn reconnect_mysql(&mut self) -> anyhow::Result<()> {
+        if self.transaction_active {
+            // The server rolls back uncommitted work when the connection drops. Do not retry the
+            // statement on a fresh connection, or the rest of the transaction would silently run
+            // in autocommit mode.
+            self.transaction_active = false;
+            anyhow::bail!("MySQL connection closed during transaction");
+        }
+
         if let crate::db::Connection::Mysql(ref mut mysql) = self.connection {
             tracing::warn!("MySQL connection closed, reconnecting...");
             mysql.conn = mysql_async::Conn::from_url(mysql.url.clone()).await?;
@@ -109,7 +104,41 @@ pub(super) fn is_mysql_connection_closed(e: &anyhow::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::db::{Connection, Db};
+    use crate::db::{Connection, Db, DbHandle, DbTransaction, TransactionFuture, insert_params};
+
+    struct InsertRows {
+        prefix: String,
+        rows: usize,
+    }
+
+    impl DbTransaction for InsertRows {
+        fn run<'a>(self: Box<Self>, db: &'a mut Db) -> TransactionFuture<'a> {
+            Box::pin(async move {
+                for index in 0..self.rows {
+                    let tag = format!("{}-{}", self.prefix, index);
+                    db.execute_prepared(&insert_params(
+                        "INSERT INTO test_rows (tag) VALUES (:tag)",
+                        &[("tag", &tag)],
+                    ))
+                    .await?;
+                }
+
+                Ok(())
+            })
+        }
+    }
+
+    struct FailingTransaction;
+
+    impl DbTransaction for FailingTransaction {
+        fn run<'a>(self: Box<Self>, db: &'a mut Db) -> TransactionFuture<'a> {
+            Box::pin(async move {
+                db.execute("INSERT INTO test_rows (tag) VALUES ('failing')")
+                    .await?;
+                Err(anyhow::anyhow!("transaction failed"))
+            })
+        }
+    }
 
     #[test]
     fn test_db_creation() {
@@ -117,7 +146,6 @@ mod tests {
         let connection = Connection::Sqlite(rusqlite::Connection::open_in_memory().unwrap());
         let db = Db::new(rx, connection);
         assert!(!db.transaction_active);
-        assert!(db.last_insert_id.is_none());
     }
 
     #[tokio::test]
@@ -179,5 +207,102 @@ mod tests {
 
         let row = db.query("SELECT COUNT(1) FROM test").await.unwrap();
         assert_eq!(row[0].columns[0], crate::db::row::SqlValue::Int(0));
+    }
+
+    #[tokio::test]
+    async fn execute_returning_id_matches_inserted_row() {
+        let db = DbHandle::new(Connection::Sqlite(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        db.execute(
+            "CREATE TABLE test_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)",
+        )
+        .await
+        .unwrap();
+
+        let mut handles = Vec::new();
+        for task in 0..16 {
+            let db = db.clone();
+            handles.push(tokio::spawn(async move {
+                let name = format!("name-{task}");
+                let id = db
+                    .execute_returning_id(&insert_params(
+                        "INSERT INTO test_rows (name) VALUES (:name)",
+                        &[("name", &name)],
+                    ))
+                    .await
+                    .unwrap()
+                    .unwrap();
+
+                (id, name)
+            }));
+        }
+
+        for handle in handles {
+            let (id, name) = handle.await.unwrap();
+            let row = db
+                .query_one(&insert_params(
+                    "SELECT id FROM test_rows WHERE name = :name",
+                    &[("name", &name)],
+                ))
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(row.get_int(0).unwrap() as u64, id);
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_transactions_do_not_interleave() {
+        let db = DbHandle::new(Connection::Sqlite(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        db.execute("CREATE TABLE test_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, tag TEXT)")
+            .await
+            .unwrap();
+
+        let mut handles = Vec::new();
+        for task in 0..8 {
+            let db = db.clone();
+            handles.push(tokio::spawn(async move {
+                db.transaction(Box::new(InsertRows {
+                    prefix: format!("tx{task}"),
+                    rows: 5,
+                }))
+                .await
+            }));
+        }
+
+        for handle in handles {
+            handle.await.unwrap().unwrap();
+        }
+
+        let count = db
+            .query_int("SELECT COUNT(1) FROM test_rows")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(count, 40);
+    }
+
+    #[tokio::test]
+    async fn transaction_body_rolls_back_on_error() {
+        let db = DbHandle::new(Connection::Sqlite(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        db.execute("CREATE TABLE test_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, tag TEXT)")
+            .await
+            .unwrap();
+
+        let result = db.transaction(Box::new(FailingTransaction)).await;
+        assert!(result.is_err());
+
+        let count = db
+            .query_int("SELECT COUNT(1) FROM test_rows")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }

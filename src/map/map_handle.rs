@@ -8,14 +8,19 @@ use eolib::protocol::{
         server::{NearbyInfo, WarpEffect},
     },
 };
-use tokio::sync::{
-    mpsc::{self, UnboundedSender},
-    oneshot,
+use std::time::{Duration, Instant};
+use tokio::{
+    sync::{
+        mpsc::{self, UnboundedSender},
+        oneshot,
+    },
+    time::timeout,
 };
 
 use crate::{
     character::{Character, SpellTarget},
     player::PartyRequest,
+    utils::REQUEST_TIMEOUT,
     world::WorldHandle,
 };
 
@@ -262,14 +267,18 @@ impl MapHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get character".to_string())?
             .map_err(|_| "Failed to get character. Channel closed".to_string())
     }
 
     pub async fn get_dimensions(&self) -> Result<Coords, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetDimensions { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get dimensions".to_string())?
             .map_err(|_| "Failed to get dimensions. Channel closed".to_string())
     }
 
@@ -286,7 +295,9 @@ impl MapHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get nearby info".to_string())?
             .map_err(|_| "Failed to get nearby info. Channel closed".to_string())
     }
 
@@ -296,21 +307,27 @@ impl MapHandle {
             npc_index,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get NPC id for index".to_string())?
             .map_err(|_| "Failed to get NPC id for index. Channel closed".to_string())
     }
 
     pub async fn get_relog_coords(&self) -> Result<Option<Coords>, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetRelogCoords { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get relog coords".to_string())?
             .map_err(|_| "Failed to get relog coords. Channel closed".to_string())
     }
 
     pub async fn get_rid_and_size(&self) -> Result<([i32; 2], i32), String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetRidAndSize { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get rid and size".to_string())?
             .map_err(|_| "Failed to get rid and size. Channel closed".to_string())
     }
 
@@ -320,7 +337,9 @@ impl MapHandle {
             respond_to: tx,
             filter,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get player count".to_string())?
             .map_err(|_| "Failed to get player count. Channel closed".to_string())
     }
 
@@ -767,7 +786,9 @@ impl MapHandle {
     pub async fn serialize(&self) -> Result<Bytes, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::Serialize { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for serialize map".to_string())?
             .map_err(|_| "Failed to serialize map. Channel closed".to_string())
     }
 
@@ -1004,7 +1025,19 @@ impl MapHandle {
 async fn run_map(mut map: Map) {
     loop {
         if let Some(command) = map.rx.recv().await {
+            let name = command.name();
+            let map_id = map.id();
+            let start = Instant::now();
             map.handle_command(command).await;
+            let elapsed = start.elapsed();
+            if elapsed > Duration::from_millis(50) {
+                tracing::warn!(
+                    map_id,
+                    command = name,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "Slow map command"
+                );
+            }
         }
     }
 }

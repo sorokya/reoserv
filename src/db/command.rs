@@ -19,3 +19,13 @@ pub enum Command {
     Query(DbRequest, oneshot::Sender<anyhow::Result<Vec<Row>>>),
     Transaction(Box<dyn DbTransaction>, oneshot::Sender<anyhow::Result<()>>),
 }
+
+impl Command {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::Execute(..) => "Execute",
+            Command::Query(..) => "Query",
+            Command::Transaction(..) => "Transaction",
+        }
+    }
+}

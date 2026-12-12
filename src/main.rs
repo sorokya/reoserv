@@ -201,6 +201,7 @@ async fn main() -> anyhow::Result<()> {
     let mut tick_interval = time::interval(Duration::from_millis(
         SETTINGS.load().world.tick_rate as u64,
     ));
+    tick_interval.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let tick_world = world.clone();
     tokio::spawn(async move {
         loop {

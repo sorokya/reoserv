@@ -128,6 +128,10 @@ pub struct Database {
     pub username: String,
     #[serde(default = "default_database_password")]
     pub password: String,
+    #[serde(default = "default_database_pool_size")]
+    pub pool_size: usize,
+    #[serde(default = "default_database_background_pool_size")]
+    pub background_pool_size: usize,
 }
 
 fn default_database_driver() -> String {
@@ -148,6 +152,12 @@ fn default_database_username() -> String {
 fn default_database_password() -> String {
     "reoserv".to_string()
 }
+fn default_database_pool_size() -> usize {
+    4
+}
+fn default_database_background_pool_size() -> usize {
+    1
+}
 
 impl Default for Database {
     fn default() -> Self {
@@ -158,6 +168,8 @@ impl Default for Database {
             name: default_database_name(),
             username: default_database_username(),
             password: default_database_password(),
+            pool_size: default_database_pool_size(),
+            background_pool_size: default_database_background_pool_size(),
         }
     }
 }

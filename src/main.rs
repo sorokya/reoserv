@@ -127,6 +127,57 @@ static QUEST_DB: Lazy<ArcSwap<HashMap<i32, Quest>>> =
 
 static EXP_TABLE: Lazy<ArcSwap<[i32; 254]>> = Lazy::new(|| ArcSwap::from_pointee(load_exp_table()));
 
+const SQLITE_MAX_POOL_SIZE: usize = 4;
+
+async fn build_db_connections(
+    settings: &settings::Database,
+    count: usize,
+) -> anyhow::Result<Vec<Connection>> {
+    let count = count.max(1);
+
+    match settings.driver.as_str() {
+        "mysql" => {
+            let url = format!(
+                "mysql://{}:{}@{}:{}/{}",
+                settings.username, settings.password, settings.host, settings.port, settings.name
+            );
+            let mut connections = Vec::with_capacity(count);
+
+            for _ in 0..count {
+                let conn = mysql_async::Conn::from_url(&url).await?;
+                connections.push(Connection::Mysql(crate::db::MysqlConnection {
+                    conn,
+                    url: url.clone(),
+                }));
+            }
+
+            Ok(connections)
+        }
+        "sqlite" => {
+            // SQLite serializes writes, so a large primary pool only adds contention.
+            let count = count.min(SQLITE_MAX_POOL_SIZE);
+            let path = format!("{}.db", settings.name);
+            let mut connections = Vec::with_capacity(count);
+
+            for _ in 0..count {
+                let conn = rusqlite::Connection::open(&path)?;
+                configure_sqlite_connection(&conn)?;
+                connections.push(Connection::Sqlite(conn));
+            }
+
+            Ok(connections)
+        }
+        other => anyhow::bail!("Unsupported database driver: {}", other),
+    }
+}
+
+fn configure_sqlite_connection(connection: &rusqlite::Connection) -> anyhow::Result<()> {
+    connection.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     crate::observability::init_tracing();
@@ -140,24 +191,14 @@ async fn main() -> anyhow::Result<()> {
         include_str!("../VERSION.txt")
     );
 
-    let db = DbHandle::new(match SETTINGS.load().database.driver.as_str() {
-        "mysql" => {
-            let url = format!(
-                "mysql://{}:{}@{}:{}/{}",
-                SETTINGS.load().database.username,
-                SETTINGS.load().database.password,
-                SETTINGS.load().database.host,
-                SETTINGS.load().database.port,
-                SETTINGS.load().database.name
-            );
-            let conn = mysql_async::Conn::from_url(&url).await?;
-            Connection::Mysql(crate::db::MysqlConnection { conn, url })
-        }
-        "sqlite" => Connection::Sqlite(
-            rusqlite::Connection::open(format!("{}.db", SETTINGS.load().database.name)).unwrap(),
-        ),
-        other => panic!("Unsupported database driver: {}", other),
-    });
+    let db = {
+        let settings = SETTINGS.load();
+        DbHandle::new_pool(
+            build_db_connections(&settings.database, settings.database.pool_size).await?,
+            build_db_connections(&settings.database, settings.database.background_pool_size)
+                .await?,
+        )
+    };
 
     crate::db::run_startup_migrations(&db, SETTINGS.load().database.driver.as_str()).await?;
 

@@ -63,6 +63,13 @@ name = "reoserv"
 username = "reoserv"
 password = "reoserv"
 
+# Number of connections used for normal queries and transactions.
+# SQLite is capped at 4 because writes are serialized anyway.
+pool_size = 4
+
+# Number of connections reserved for background work such as bulk character saves.
+background_pool_size = 1
+
 [sln]
 enabled = false
 url = "http://www.apollo-games.com/SLN/sln.php/"

@@ -11,6 +11,8 @@ pub use dressed_for_wedding::dressed_for_wedding;
 mod get_lang_string;
 mod get_guild_ranks;
 pub use get_guild_ranks::get_guild_ranks;
+mod can_recruit;
+pub use can_recruit::can_recruit;
 mod in_range;
 pub use in_range::{get_distance, in_client_range, in_item_view_ring, in_range, in_view_ring};
 mod take_nearest;

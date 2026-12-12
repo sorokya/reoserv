@@ -6,7 +6,7 @@ use eolib::protocol::net::{
     },
 };
 
-use crate::utils::capitalize;
+use crate::utils::{can_recruit, capitalize};
 
 use super::super::Map;
 
@@ -65,7 +65,7 @@ impl Map {
                 return;
             }
 
-            if recruiter.guild_rank.unwrap_or(9) > 1 {
+            if !can_recruit(recruiter.guild_rank) {
                 send_reply!(player, GuildReply::NotRecruiter);
                 return;
             }

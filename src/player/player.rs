@@ -101,6 +101,7 @@ impl Player {
             reader_task,
             writer,
             writer_task,
+            writer_closed: _,
             server_enryption_multiple,
             is_websocket,
         } = connection;

@@ -21,19 +21,13 @@ impl Player {
 
         self.world.remove_party_member(self.id, self.id);
 
-        if let Err(e) = self
-            .world
-            .drop_player(
-                self.id,
-                self.ip.clone(),
-                self.account_id,
-                &self.character_name,
-                &self.guild_tag,
-            )
-            .await
-        {
-            tracing::error!("Failed to drop player: {}", e);
-        }
+        self.world.drop_player(
+            self.id,
+            self.ip.clone(),
+            self.account_id,
+            &self.character_name,
+            &self.guild_tag,
+        );
 
         self.closed = true;
 

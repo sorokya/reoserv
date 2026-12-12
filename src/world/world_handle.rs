@@ -17,13 +17,14 @@ use crate::{
     utils::REQUEST_TIMEOUT,
 };
 
-use super::{Command, Party, PlayerProfile, world::World};
+use super::{Command, Party, PlayerIdAllocator, PlayerProfile, world::World};
 
 #[derive(Debug, Clone)]
 pub struct WorldHandle {
     tx: mpsc::UnboundedSender<Command>,
     pub is_alive: bool,
     tick_pending: Arc<AtomicBool>,
+    player_id_allocator: Arc<PlayerIdAllocator>,
 }
 
 impl WorldHandle {
@@ -33,14 +34,26 @@ impl WorldHandle {
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let tick_pending = Arc::new(AtomicBool::new(false));
-        let world = World::new(rx, db, saver, tick_pending.clone());
+        let player_id_allocator = Arc::new(PlayerIdAllocator::new());
+        let world = World::new(
+            rx,
+            db,
+            saver,
+            tick_pending.clone(),
+            player_id_allocator.clone(),
+        );
         tokio::spawn(run_world(world));
 
         Self {
             tx,
             is_alive: true,
             tick_pending,
+            player_id_allocator,
         }
+    }
+
+    pub fn player_id_allocator(&self) -> Arc<PlayerIdAllocator> {
+        self.player_id_allocator.clone()
     }
 
     pub fn accept_party_request(
@@ -93,22 +106,10 @@ impl WorldHandle {
             .map_err(|_| "Failed to add connection. Channel closed".to_string())
     }
 
-    pub async fn add_player(
-        &mut self,
-        player_id: i32,
-        player: PlayerHandle,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::AddPlayer {
-            player_id,
-            player,
-            respond_to: tx,
-        });
-        rx.await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to add player. Channel closed".into()
-            })?;
-        Ok(())
+    pub fn add_player(&self, player_id: i32, player: PlayerHandle) -> Result<(), String> {
+        self.tx
+            .send(Command::AddPlayer { player_id, player })
+            .map_err(|_| "Failed to add player. Channel closed".to_string())
     }
 
     pub fn ban_player(
@@ -171,28 +172,21 @@ impl WorldHandle {
         let _ = self.tx.send(Command::DisbandGuild { guild_tag });
     }
 
-    pub async fn drop_player(
+    pub fn drop_player(
         &self,
         player_id: i32,
         ip: String,
         account_id: i32,
         character_name: &Option<String>,
         guild_tag: &Option<String>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
+    ) {
         let _ = self.tx.send(Command::DropPlayer {
-            respond_to: tx,
             player_id,
             ip,
             account_id,
             character_name: character_name.clone(),
             guild_tag: guild_tag.clone(),
         });
-        rx.await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to drop player. Channel closed".into()
-            })?;
-        Ok(())
     }
 
     pub fn find_player(&self, player_id: i32, name: String) {
@@ -239,18 +233,6 @@ impl WorldHandle {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("Failed to get map. Channel closed".into()),
             Err(_) => Err("Timed out waiting for get map".into()),
-        }
-    }
-
-    pub async fn get_next_player_id(
-        &self,
-    ) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetNextPlayerId { respond_to: tx });
-        match timeout(REQUEST_TIMEOUT, rx).await {
-            Ok(Ok(id)) => Ok(id),
-            Ok(Err(_)) => Err("Failed to get next player id. Channel closed".into()),
-            Err(_) => Err("Timed out waiting for next player id".into()),
         }
     }
 

@@ -40,7 +40,6 @@ pub enum Command {
         account_id: i32,
     },
     AddPlayer {
-        respond_to: oneshot::Sender<()>,
         player_id: i32,
         player: PlayerHandle,
     },
@@ -82,7 +81,6 @@ pub enum Command {
         account_id: i32,
         character_name: Option<String>,
         guild_tag: Option<String>,
-        respond_to: oneshot::Sender<()>,
     },
     FindPlayer {
         player_id: i32,
@@ -114,9 +112,6 @@ pub enum Command {
     GetMap {
         map_id: i32,
         respond_to: oneshot::Sender<Result<MapHandle, Box<dyn std::error::Error + Send + Sync>>>,
-    },
-    GetNextPlayerId {
-        respond_to: oneshot::Sender<i32>,
     },
     GetPlayer {
         player_id: i32,
@@ -268,7 +263,6 @@ impl Command {
             Command::GetIpConnectionCount { .. } => "GetIpConnectionCount",
             Command::GetIpLastConnect { .. } => "GetIpLastConnect",
             Command::GetMap { .. } => "GetMap",
-            Command::GetNextPlayerId { .. } => "GetNextPlayerId",
             Command::GetPlayer { .. } => "GetPlayer",
             Command::GetPlayerCount { .. } => "GetPlayerCount",
             Command::GetPlayerParty { .. } => "GetPlayerParty",

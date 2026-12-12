@@ -14,9 +14,6 @@ panic = 'abort'
 inherits = "release"
 lto = "thin"
 
-[features]
-console = ["console-subscriber"]
-
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.43"
 
@@ -28,13 +25,12 @@ crc = "3.4"
 chrono = "0.4"
 num-traits = "0.2"
 futures = "0.3"
-tokio = { version = "1", features = ["full", "tracing"] }
+tokio = { version = "1", features = ["full"] }
 reqwest = "0.13"
 glob = "0.3"
 serde_json = "1.0"
 serde_derive = "1.0"
 serde = "1.0"
-console-subscriber = { version = "0.5", optional = true }
 mysql_async = { version = "0.37.0", features = ["chrono"] }
 argon2 = "0.6.0-rc.7"
 eolib = { version = "3", features = ["serde"] }

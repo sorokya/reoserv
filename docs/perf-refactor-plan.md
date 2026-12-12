@@ -142,12 +142,11 @@ Ownership after the refactor:
 
 ## Phase 3: CPU efficiency (Issue 6)
 
-- [ ] Tracing overhead: `.cargo/config.toml` sets `--cfg tokio_unstable` and tokio has its
-      `tracing` feature, and `SlowSpanLayer` has no filter, so every tokio task, poll,
-      oneshot, timer and channel creates and dispatches a span, as does every
-      `trace!`/`debug!` callsite (e.g. `trace!("Send: ...")` per packet per recipient).
-      Drop `tokio_unstable`, the `console` feature, `console-subscriber` and tokio's
-      `tracing` feature; give `SlowSpanLayer` a per-layer filter for application spans only.
+- [x] Tracing overhead: removed `.cargo/config.toml` (`tokio_unstable`), the `console`
+      feature, `console-subscriber` and tokio's `tracing` feature. `SlowSpanLayer` now has a
+      per-layer filter that admits only spans up to `DEBUG` whose target starts with
+      `reoserv`; tokio's spans/events and `trace!`/`debug!` callsites are therefore never
+      dispatched to it, and `trace!` stays statically disabled at `RUST_LOG=info`.
 - [ ] Move framing + encryption from the sender into each connection's writer task. Since
       Phase 1c a broadcast on a crowded map makes the *map actor* copy and encrypt the packet
       once per recipient, serially; on master that ran in each recipient's player actor.

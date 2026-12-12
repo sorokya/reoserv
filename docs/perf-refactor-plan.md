@@ -1,6 +1,6 @@
 # Performance & actor-decoupling refactor plan
 
-Status: phases 0–3 done on `perf/actor-refactor` · Context: EO Verity re-check of master 6ab1cf7
+Status: phases 0–5 done (guild get_character left for later) on `perf/actor-refactor` · Context: EO Verity re-check of master 6ab1cf7
 (the branch base): issues 1–3 fixed upstream; open are 4 (shutdown hang), 5 (nearby-list
 overflow) and 6 (ping-timeout stall from 3,000 to 4,000 players, chat p99 8.2 s at 2,000).
 
@@ -165,24 +165,24 @@ Most player→map `map.get_character` calls (talk, guild, admin) and the map's t
 already run in spawned tasks, so they don't block an actor; they just push a full
 `Character` clone through the map. What still blocks:
 
-- [ ] Map registry: replace every `world.get_map(...).await` (warp, death, login, character
+- [x] Map registry: replace every `world.get_map(...).await` (warp, death, login, character
       select, admin commands, boards, trade, divorce) with a global
       `ArcSwap<HashMap<i32, MapHandle>>` updated by `load_maps`/`reload_map`.
-- [ ] `Player::GetCharacter` awaits `map.get_character` inside the player actor: answer from a
+- [x] `Player::GetCharacter` awaits `map.get_character` inside the player actor: answer from a
       spawned task, and reply with an error instead of dropping `respond_to`.
-- [ ] Chat/admin handlers (`talk.rs`, `admin_interact.rs`) send the speaker's `player_id`
+- [x] Chat/admin handlers (`talk.rs`, `admin_interact.rs`) send the speaker's `player_id`
       to the world, which reads name/admin level from the directory, instead of cloning the
       whole `Character` through the map per message.
 - [ ] Later / lower priority: guild handlers' `map.get_character` (rare, already spawned).
 
 ## Phase 5: Shutdown and accept path (Issue 4)
 
-- [ ] Player ids: `World::get_next_player_id` recurses from a fixed seed doing a linear scan
+- [x] Player ids: `World::get_next_player_id` recurses from a fixed seed doing a linear scan
       per step (O(N²), recursion thousands deep) inside the world actor for every accepted
       connection. Replace with a shared O(1) `PlayerIdAllocator`; make `add_player`
       fire-and-forget.
-- [ ] `Player::close`: `world.drop_player` becomes fire-and-forget.
-- [ ] `World::shutdown`: save + flush, enqueue the close packet to every player, close
+- [x] `Player::close`: `world.drop_player` becomes fire-and-forget.
+- [x] `World::shutdown`: save + flush, enqueue the close packet to every player, close
       them, then wait for writer tasks to drain with a 5 s deadline, so Message_Close
       actually reaches clients. Target: < 5 s with 3,000 online.
 

@@ -54,51 +54,54 @@ Ownership after the refactor:
 
 ## Phase 0: Measure and add guardrails (small, do first)
 
-- [ ] Add mailbox-latency metrics: stamp `Instant` on enqueue for world/map/db commands,
+- [x] Add mailbox-latency metrics: stamp `Instant` on enqueue for world/map/db commands,
       log/emit histogram on dequeue; warn when a single `handle_command` takes > 50 ms
       (log the command variant). This gives the before/after numbers for every later phase.
-- [ ] Coalesce ticks: replace the blind `tick_world.tick()` loop in `main.rs` with an
+- [x] Coalesce ticks: replace the blind `tick_world.tick()` loop in `main.rs` with an
       `AtomicBool tick_pending` (only enqueue if the previous tick was consumed) and
       `MissedTickBehavior::Skip`. Stops the ~160-tick burst after a stall that
       triggers mass ping timeouts (Issue 6 amplifier).
-- [ ] Wrap every `oneshot` `rx.await` in the `*_handle.rs` helpers with `tokio::time::timeout`
+- [x] Wrap every `oneshot` `rx.await` in the `*_handle.rs` helpers with `tokio::time::timeout`
       (e.g. 2 s) as a stopgap so one stuck actor cannot hang a caller forever (Issue 4).
-- [ ] Cap `get_nearby_info` / `enter` character lists at the protocol's one-byte limit
+      Done as 5 s, and only on pure reads: requests that transfer state (`enter`,
+      `leave`, `add_player`, `drop_player`, saves) must not time out, or the reply
+      carrying the data is dropped while the target still performs the operation.
+- [x] Cap `get_nearby_info` / `enter` character lists at the protocol's one-byte limit
       (nearest-first), plus the same for items/npcs (Issue 5, independent of the rest).
 
 ## Phase 1: Get I/O off the actor loops
 
 ### 1a. Saves: snapshot then write in the background
-- [ ] `Map::save` becomes synchronous: build `Vec<Character>` clones + `MapSaveData`,
+- [x] `Map::save` becomes synchronous: build `Vec<Character>` clones + `MapSaveData`,
       hand them to a save worker, return immediately. The map actor stalls for
       microseconds rather than N DB round-trips.
-- [ ] `World::save` sends `Save` to every map without awaiting. A single
+- [x] `World::save` sends `Save` to every map without awaiting. A single
       "save in progress" flag prevents overlapping saves.
-- [ ] The save worker writes characters in batched transactions (e.g. 100 per transaction)
+- [x] The save worker writes characters in batched transactions (e.g. 100 per transaction)
       and logs total duration. Keep a "save and wait" path only for shutdown.
 
 ### 1b. DB layer
-- [ ] SQLite: run `rusqlite` on a dedicated OS thread (or `spawn_blocking`) instead of a
+- [x] SQLite: run `rusqlite` on a dedicated OS thread (or `spawn_blocking`) instead of a
       tokio worker; prepared-statement cache.
-- [ ] MySQL: replace the single `Connection` with `mysql_async::Pool` and let the DB
+- [x] MySQL: replace the single `Connection` with `mysql_async::Pool` and let the DB
       handle dispatch concurrently (the actor becomes a thin dispatcher, or is removed
       in favour of a cloneable pool handle).
-- [ ] Separate priority: logins/character loads must not queue behind a 3,000-character
+- [x] Separate priority: logins/character loads must not queue behind a 3,000-character
       bulk save (separate pool slots or a separate save connection).
 
 ### 1c. Socket reads and writes
-- [ ] Fix `PacketBus::read`: it does one `try_read` and accepts short reads (zero-padded
+- [x] Fix `PacketBus::read`: it does one `try_read` and accepts short reads (zero-padded
       buffer), returns `None` on `WouldBlock` after the length header was consumed, and
       `recv()` is not cancel-safe while it sits in `run_player`'s `tokio::select!`: a command
       arriving between the length read and the body read drops the future and desyncs the
       stream. Move reading into a dedicated reader task per connection (owned read half,
       `read_exact`, decrypt + rate-limit there) that forwards whole packets over a channel.
-- [ ] Fix `PacketBus::send_buf`: `try_write` drops packets on `WouldBlock` and corrupts
+- [x] Fix `PacketBus::send_buf`: `try_write` drops packets on `WouldBlock` and corrupts
       framing on partial writes, and `Command::Send` ignores the error.
-- [ ] Split each connection: reader stays in the player actor, writer is its own task
+- [x] Split each connection: reader stays in the player actor, writer is its own task
       fed by a **bounded** `mpsc<Bytes>` (encryption/sequence done before enqueue).
       Writer uses `write_all`. If the queue is full → close as "slow consumer".
-- [ ] `PlayerHandle::send/send_buf` push straight to the writer queue (no hop through
+- [x] `PlayerHandle::send/send_buf` push straight to the writer queue (no hop through
       the player command loop). Broadcasts then cost one channel push per recipient.
 
 ## Phase 2: World stops querying players (the core fix)

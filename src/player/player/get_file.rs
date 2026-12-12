@@ -14,7 +14,8 @@ use eolib::{
 };
 
 use crate::{
-    CLASS_DB, ITEM_DB, NPC_DB, SPELL_DB, errors::WrongSessionIdError, player::ClientState,
+    CLASS_DB, ITEM_DB, NPC_DB, SPELL_DB, errors::WrongSessionIdError, map::registry,
+    player::ClientState,
 };
 
 use super::Player;
@@ -77,10 +78,10 @@ impl Player {
                 };
 
                 let mut reply = InitInitServerPacket::new();
-                let map = match self.world.get_map(map_id).await {
-                    Ok(map) => map,
-                    Err(e) => {
-                        self.close(format!("Requested map {} not found: {}", map_id, e))
+                let map = match registry::get_map(map_id) {
+                    Some(map) => map,
+                    None => {
+                        self.close(format!("Requested map {} not found", map_id))
                             .await;
                         return false;
                     }

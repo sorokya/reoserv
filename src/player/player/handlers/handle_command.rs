@@ -6,9 +6,9 @@ use eolib::protocol::r#pub::EifRecord;
 use crate::commands::{ArgType, Command};
 use crate::{character::Character, player::PlayerHandle, world::WorldHandle};
 
-use crate::{COMMANDS, ITEM_DB, NPC_DB};
+use crate::{COMMANDS, ITEM_DB, NPC_DB, map::registry};
 
-async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
+async fn warp(args: &[String], character: &Character, _world: &WorldHandle) {
     let player = match character.player.as_ref() {
         Some(player) => player,
         None => return,
@@ -16,7 +16,7 @@ async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
 
     let map_id = args[0].parse::<i32>().unwrap();
 
-    if let Ok(map) = world.get_map(map_id).await {
+    if let Some(map) = registry::get_map(map_id) {
         let coords = if args.len() >= 3 {
             Coords {
                 x: args[1].parse::<i32>().unwrap(),
@@ -75,11 +75,11 @@ async fn warp_me_to(args: &[String], character: &Character, world: &WorldHandle)
     }
 }
 
-async fn evacuate(character: &Character, world: &WorldHandle) {
-    let map = match world.get_map(character.map_id).await {
-        Ok(map) => map,
-        Err(e) => {
-            tracing::error!("Failed to get map: {}", e);
+async fn evacuate(character: &Character, _world: &WorldHandle) {
+    let map = match registry::get_map(character.map_id) {
+        Some(map) => map,
+        None => {
+            tracing::error!("Failed to get map: Map not found: {}", character.map_id);
             return;
         }
     };

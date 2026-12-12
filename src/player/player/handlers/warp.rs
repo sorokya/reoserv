@@ -13,7 +13,7 @@ use eolib::{
     },
 };
 
-use crate::{SETTINGS, errors::WrongSessionIdError};
+use crate::{SETTINGS, errors::WrongSessionIdError, map::registry};
 
 use super::super::Player;
 
@@ -115,7 +115,7 @@ impl Player {
                 warp_type_data: None,
                 nearby: nearby_info,
             }
-        } else if let Ok(new_map) = self.world.get_map(accept.map_id).await {
+        } else if let Some(new_map) = registry::get_map(accept.map_id) {
             if let Err(e) = new_map
                 .enter(Box::new(character.clone()), warp_session.animation)
                 .await
@@ -154,10 +154,10 @@ impl Player {
                 y: SETTINGS.load().rescue.y,
             };
 
-            let map = match self.world.get_map(SETTINGS.load().rescue.map).await {
-                Ok(map) => map,
-                Err(err) => {
-                    tracing::error!("Rescue map not found! {}", err);
+            let map = match registry::get_map(SETTINGS.load().rescue.map) {
+                Some(map) => map,
+                None => {
+                    tracing::error!("Rescue map not found! {}", SETTINGS.load().rescue.map);
                     self.character = Some(character);
                     return;
                 }

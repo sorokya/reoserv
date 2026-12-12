@@ -12,7 +12,7 @@ use eolib::{
     },
 };
 
-use crate::player::WarpSession;
+use crate::{map::registry, player::WarpSession};
 
 use super::Player;
 
@@ -52,8 +52,8 @@ impl Player {
                         warp_type_data: None,
                     }
                 } else {
-                    match self.world.get_map(map_id).await {
-                        Ok(map) => {
+                    match registry::get_map(map_id) {
+                        Some(map) => {
                             let (map_rid, map_file_size) = match map.get_rid_and_size().await {
                                 Ok(size) => size,
                                 Err(e) => {
@@ -75,8 +75,8 @@ impl Player {
                                 ),
                             }
                         }
-                        Err(err) => {
-                            tracing::warn!("{:?}", err);
+                        None => {
+                            tracing::warn!("Map not found: {}", map_id);
                             return;
                         }
                     }

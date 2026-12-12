@@ -68,9 +68,12 @@ impl Map {
                 }
             };
 
-            if recent_posts >= SETTINGS.load().board.max_recent_posts
-                || total_posts >= SETTINGS.load().board.max_user_posts
-            {
+            if !within_post_limits(
+                recent_posts,
+                total_posts,
+                SETTINGS.load().board.max_recent_posts,
+                SETTINGS.load().board.max_user_posts,
+            ) {
                 return map.open_board(player_id, board_id);
             }
 
@@ -81,6 +84,16 @@ impl Map {
             map.open_board(player_id, board_id);
         });
     }
+}
+
+fn within_post_limits(
+    recent_posts: i32,
+    total_posts: i32,
+    max_recent_posts: i32,
+    max_user_posts: i32,
+) -> bool {
+    (max_recent_posts <= 0 || recent_posts < max_recent_posts)
+        && (max_user_posts <= 0 || total_posts < max_user_posts)
 }
 
 async fn get_board_post_counts(
@@ -141,4 +154,36 @@ async fn insert_post(
         ],
     ))
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within_post_limits;
+
+    #[test]
+    fn allows_the_first_two_posts_on_a_board() {
+        assert!(within_post_limits(0, 0, 0, 2));
+        assert!(within_post_limits(0, 1, 0, 2));
+    }
+
+    #[test]
+    fn blocks_a_third_post_on_a_board() {
+        assert!(!within_post_limits(0, 2, 0, 2));
+    }
+
+    #[test]
+    fn recent_posts_are_off_when_zero() {
+        assert!(within_post_limits(10, 0, 0, 2));
+    }
+
+    #[test]
+    fn enforces_the_recent_post_limit_when_set() {
+        assert!(within_post_limits(1, 0, 2, 2));
+        assert!(!within_post_limits(2, 0, 2, 2));
+    }
+
+    #[test]
+    fn zero_user_posts_means_no_total_limit() {
+        assert!(within_post_limits(0, 100, 0, 0));
+    }
 }

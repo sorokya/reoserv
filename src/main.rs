@@ -47,6 +47,8 @@ mod packet_rate_limits;
 use packet_rate_limits::PacketRateLimits;
 mod global_drops;
 use global_drops::GlobalDrops;
+mod word_filter;
+use word_filter::WordFilter;
 mod sln;
 use sln::ping_sln;
 mod world;
@@ -94,6 +96,9 @@ static EMAILS: Lazy<ArcSwap<Emails>> =
 
 static GLOBAL_DROPS: Lazy<ArcSwap<GlobalDrops>> =
     Lazy::new(|| ArcSwap::from_pointee(GlobalDrops::new().expect("Failed to load global drops!")));
+
+static WORD_FILTER: Lazy<ArcSwap<WordFilter>> =
+    Lazy::new(|| ArcSwap::from_pointee(WordFilter::new().expect("Failed to load word filter!")));
 
 static CLASS_DB: Lazy<ArcSwap<Ecf>> =
     Lazy::new(|| ArcSwap::from_pointee(load_class_file().expect("Failed to load ECF file!")));
@@ -590,6 +595,12 @@ async fn main() -> anyhow::Result<()> {
         &GLOBAL_DROPS,
         GlobalDrops::reload,
         "GlobalDrops",
+    );
+    config_watcher::spawn_dir_watcher(
+        "config".into(),
+        &WORD_FILTER,
+        WordFilter::reload,
+        "WordFilter",
     );
     config_watcher::spawn_lang_watcher(&LANG);
     config_watcher::spawn_map_watcher(world.clone());

@@ -364,18 +364,27 @@ max_shop_transaction = 100
 # 0 to disable admin target protection
 protected_min_level = 5
 
+[quests]
+
+# Maximum number of quests a player can have active at once.
+# The original starts a new quest only while the player has fewer than 10.
+# 0 for no limit.
+max_active = 10
+
 [board]
 
 # Maximum number of posts a board will hold before deleting old posts
 max_posts = 20
 
-# Maximum number of posts a user can have on a board at any one time
-# Any less than 2 will not be enforced by the official client
-max_user_posts = 6
+# Maximum number of posts a user can have on a board at any one time.
+# This is per board and per player (the original allows two), counted among
+# the posts the board keeps (see max_posts below).
+# Any less than 2 will not be enforced by the official client.
+max_user_posts = 2
 
-# Maximum number of "recent" posts a user can have on a board
-# Any less than 2 will not be enforced by the official client
-max_recent_posts = 2
+# Maximum number of "recent" posts a user can have on a board.
+# This is per board and per player. 0 to disable the recent-post rule.
+max_recent_posts = 0
 
 # Age of a post to be considered "recent" in minutes
 recent_post_time = 30
@@ -385,7 +394,8 @@ recent_post_time = 30
 max_subject_length = 32
 
 # Maximum length of board posts
-max_post_length = 2048
+# The original cuts bodies to 1200 characters.
+max_post_length = 1200
 
 # Adds "(x minutes ago)" text to every post on a board
 date_posts = true
@@ -437,7 +447,16 @@ min_tag_length = 2
 max_tag_length = 3
 
 # Minimum length of a guild name
+min_name_length = 4
+
+# Maximum length of a guild name
 max_name_length = 24
+
+# Require the guild tag to start with the name's first letter (case-insensitive)
+tag_matches_name = true
+
+# Tags no guild can have
+reserved_tags = ["GM", "HGM", "GOD", "ADM", "SUK", "SUX", "ASS", "FUK", "BRA", "FUC", "SEX", "CUM", "HOE", "TIT", "HO", "FU", "KKK", "XXX"]
 
 # Maximum length of a guild description
 max_description_length = 240

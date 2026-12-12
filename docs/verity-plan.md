@@ -88,7 +88,7 @@ copy it.
 - Admin moderation commands refuse other admins, the admin themselves, and players under level 5
   (`admin.protected_min_level`, 5) (T1-#16).
 
-## Phase B: rate limits and caps (configurable, original defaults)
+## Phase B: rate limits and caps (configurable, original defaults) — done
 
 **B1 — chat** (player-actor handlers, so no map or world load)
 - Per-player budgets refilled each regen period: 30 local messages (`chat.local_budget`) and 3 global
@@ -106,8 +106,8 @@ copy it.
 **B3 — connections**
 - The reconnect throttle survives the connection closing (12 s per IP, `server.reconnect_block`) and adds
   30 s after a malformed init or frame (`server.malformed_block`); localhost and reserved IPs are exempt.
-- Attack budget (9 per ~4 s, 35 per ~13 s), compared against the existing `PacketRateLimits.ron` entries
-  first, so that the two don't double-limit.
+- Attack budget: not ported. The original allows 9 attacks per ~4 s; reoserv's existing
+  `PacketRateLimits.ron` limit of one per 500 ms is about the same rate.
 
 **B4 — other caps**
 - At most 10 active quests; at most 2 posts per player per board, bodies cut to 1200 characters; guild

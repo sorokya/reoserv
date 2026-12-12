@@ -3,7 +3,7 @@ use eolib::{
     protocol::net::{PacketAction, PacketFamily, server::TalkMsgServerPacket},
 };
 
-use crate::{LANG, player::ClientState};
+use crate::{LANG, SETTINGS, player::ClientState};
 
 use super::super::World;
 
@@ -18,6 +18,10 @@ impl World {
             Some(profile) => profile,
             None => return,
         };
+
+        if SETTINGS.load().jail.map == profile.map_id {
+            return;
+        }
 
         self.broadcast_global_message(player_id, &profile.name, message);
     }

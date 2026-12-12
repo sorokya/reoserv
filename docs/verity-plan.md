@@ -114,7 +114,7 @@ copy it.
   name 4–24 characters, tag starting with the name's first letter, reserved tags (GM, HGM, GOD, ADM, …), and
   a word filter (`config/WordFilter.ron`) for character and guild names.
 
-## Phase C: combat and stat formulas
+## Phase C: combat and stat formulas — done
 
 **C1 — formula engine** (`src/formulas.rs`)
 - Register the original's curves as formula functions: `hit_curve(accuracy, evade, factor)` (20–80) and

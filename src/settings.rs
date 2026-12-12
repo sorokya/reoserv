@@ -661,6 +661,10 @@ impl Default for Sln {
 pub struct Bank {
     #[serde(default = "default_bank_max_item_amount")]
     pub max_item_amount: i32,
+    #[serde(default = "default_bank_max_deposit_amount")]
+    pub max_deposit_amount: i32,
+    #[serde(default = "default_bank_max_size")]
+    pub max_size: i32,
     #[serde(default = "default_bank_base_size")]
     pub base_size: i32,
     #[serde(default = "default_bank_size_step")]
@@ -674,7 +678,13 @@ pub struct Bank {
 }
 
 fn default_bank_max_item_amount() -> i32 {
+    120
+}
+fn default_bank_max_deposit_amount() -> i32 {
     200
+}
+fn default_bank_max_size() -> i32 {
+    60
 }
 fn default_bank_base_size() -> i32 {
     25
@@ -696,6 +706,8 @@ impl Default for Bank {
     fn default() -> Self {
         Self {
             max_item_amount: default_bank_max_item_amount(),
+            max_deposit_amount: default_bank_max_deposit_amount(),
+            max_size: default_bank_max_size(),
             base_size: default_bank_base_size(),
             size_step: default_bank_size_step(),
             max_upgrades: default_bank_max_upgrades(),
@@ -1391,6 +1403,12 @@ pub struct Items {
     pub infinite_use_items: Vec<i32>,
     #[serde(default)]
     pub protected_items: Vec<i32>,
+    #[serde(default = "default_items_soft_weight_cap")]
+    pub soft_weight_cap: bool,
+}
+
+fn default_items_soft_weight_cap() -> bool {
+    false
 }
 
 #[derive(Debug, Deserialize)]

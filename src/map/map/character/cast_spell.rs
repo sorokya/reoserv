@@ -18,19 +18,25 @@ use eolib::protocol::{
 
 use crate::utils::in_client_range;
 use crate::{
-    NPC_DB, SPELL_DB,
+    NPC_DB, SETTINGS, SPELL_DB,
     character::{Character, SpellTarget},
     formulas::{CombatKind, DamageInput, elements},
     map::QUERY_RADIUS,
 };
 
 use super::super::Map;
+use super::attack::is_over_soft_weight_limit;
 
 impl Map {
     pub async fn cast_spell(&mut self, player_id: i32, spell_id: i32, target: SpellTarget) {
         match self.characters.get(&player_id) {
             Some(character) => {
                 if character.sit_state != SitState::Stand || !character.has_spell(spell_id) {
+                    return;
+                }
+                if SETTINGS.load().items.soft_weight_cap
+                    && is_over_soft_weight_limit(character.weight, character.max_weight)
+                {
                     return;
                 }
             }

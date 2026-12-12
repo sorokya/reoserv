@@ -328,8 +328,14 @@ talk_rate = 300
 
 [bank]
 
-# Maximum amount of an item a bank locker will hold
-max_item_amount = 200
+# Maximum amount of an item a bank locker stack will hold (the original: 120)
+max_item_amount = 120
+
+# Maximum amount of an item that can be deposited in one request (the original refuses over 200)
+max_deposit_amount = 200
+
+# Absolute maximum number of different item stacks a locker can hold (the original: 60)
+max_size = 60
 
 # Amount of items you can store in a locker before any upgrades
 base_size = 25
@@ -530,6 +536,12 @@ infinite_use_items = []
 
 # Array of item ids that can never be junked/dropped/traded
 protected_items = []
+
+# When false, weight is a hard limit (reoserv's default): items that would go
+# over the limit cannot be picked up, bought or taken. When true, follow the
+# original: weight may go over the limit, but an overweight player (more than
+# max weight + 2) cannot attack or cast spells.
+soft_weight_cap = false
 
 [auto_pickup]
 

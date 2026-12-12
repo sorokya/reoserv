@@ -22,6 +22,8 @@ pub struct PlayerProfile {
     pub map_id: i32,
     pub hp: i32,
     pub max_hp: i32,
+    /// Whether the character is hidden from other players (the original's `hide_online`).
+    pub hidden: bool,
 }
 
 impl PlayerProfile {
@@ -37,6 +39,7 @@ impl PlayerProfile {
             map_id,
             hp: character.hp,
             max_hp: character.max_hp,
+            hidden: character.hidden,
         }
     }
 

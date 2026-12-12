@@ -18,7 +18,9 @@ impl World {
         let mut players = Vec::with_capacity(self.players.len());
 
         for entry in self.players.values() {
-            if let Some(profile) = &entry.profile {
+            if let Some(profile) = &entry.profile
+                && !profile.hidden
+            {
                 players.push(profile.name.clone());
             }
         }

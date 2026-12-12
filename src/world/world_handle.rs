@@ -18,7 +18,11 @@ use crate::{
     utils::REQUEST_TIMEOUT,
 };
 
-use super::{Command, Party, PlayerIdAllocator, PlayerProfile, world::World};
+use super::{
+    Command, Party, PlayerIdAllocator, PlayerProfile,
+    kill_counters::{count_kill, kill_count_key},
+    world::World,
+};
 
 #[derive(Debug, Clone)]
 pub struct WorldHandle {
@@ -27,6 +31,7 @@ pub struct WorldHandle {
     tick_pending: Arc<AtomicBool>,
     player_id_allocator: Arc<PlayerIdAllocator>,
     party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+    kill_counters: Arc<RwLock<HashMap<String, i32>>>,
 }
 
 impl WorldHandle {
@@ -38,6 +43,7 @@ impl WorldHandle {
         let tick_pending = Arc::new(AtomicBool::new(false));
         let player_id_allocator = Arc::new(PlayerIdAllocator::new());
         let party_members = Arc::new(RwLock::new(HashMap::new()));
+        let kill_counters = Arc::new(RwLock::new(HashMap::new()));
         let world = World::new(
             rx,
             db,
@@ -45,6 +51,7 @@ impl WorldHandle {
             tick_pending.clone(),
             player_id_allocator.clone(),
             party_members.clone(),
+            kill_counters.clone(),
         );
         tokio::spawn(run_world(world));
 
@@ -54,6 +61,7 @@ impl WorldHandle {
             tick_pending,
             player_id_allocator,
             party_members,
+            kill_counters,
         }
     }
 
@@ -68,6 +76,31 @@ impl WorldHandle {
             .read()
             .map(|cache| cache.get(&player_id).cloned().unwrap_or_default())
             .unwrap_or_default()
+    }
+
+    /// The day's kill count for a character, read synchronously so map handlers
+    /// and player commands do not wait on the world actor.
+    pub fn get_kill_count(&self, name: &str) -> i32 {
+        self.kill_counters
+            .read()
+            .map(|counters| counters.get(&kill_count_key(name)).copied().unwrap_or(0))
+            .unwrap_or(0)
+    }
+
+    /// Counts one kill toward the day's limit and returns the experience it
+    /// earns, using the same shared table the world clears at midnight.
+    pub fn record_kill(&self, name: &str, max_kills: i32, experience: i32) -> i32 {
+        if max_kills <= 0 {
+            return experience;
+        }
+
+        let key = kill_count_key(name);
+        let mut counters = match self.kill_counters.write() {
+            Ok(counters) => counters,
+            Err(_) => return experience,
+        };
+        let count = counters.entry(key).or_insert(0);
+        count_kill(count, max_kills, experience)
     }
 
     pub fn accept_party_request(
@@ -362,8 +395,18 @@ impl WorldHandle {
         });
     }
 
-    pub fn quake(&self, magnitude: i32) {
-        let _ = self.tx.send(Command::Quake { magnitude });
+    pub fn quake(&self, map_id: i32, magnitude: i32) {
+        let _ = self.tx.send(Command::Quake {
+            map_id: Some(map_id),
+            magnitude,
+        });
+    }
+
+    pub fn quake_all(&self, magnitude: i32) {
+        let _ = self.tx.send(Command::Quake {
+            map_id: None,
+            magnitude,
+        });
     }
 
     pub fn report_player(&self, player_id: i32, reportee_name: String, message: String) {

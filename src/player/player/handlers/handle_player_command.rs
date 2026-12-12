@@ -78,6 +78,29 @@ async fn autopickup(player_id: i32, args: &[String], player: &PlayerHandle, map:
     }
 }
 
+async fn kills(player_id: i32, player: &PlayerHandle, map: &MapHandle, world: &WorldHandle) {
+    let character = match map.get_character(player_id).await {
+        Ok(Some(character)) => character,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!("Failed to get character: {}", e);
+            return;
+        }
+    };
+
+    let max_kills = SETTINGS.load().world.max_kills;
+    let kills = world.get_kill_count(&character.name).min(max_kills);
+    let kills_left = max_kills - kills;
+
+    send_server_message(
+        player,
+        format!(
+            "kill status : {}/{} -> {} exp-kills left for today.",
+            kills, max_kills, kills_left
+        ),
+    );
+}
+
 async fn uptime(player: &PlayerHandle, world: &WorldHandle) {
     let start_time = match world.get_start_time().await {
         Ok(time) => time,
@@ -190,6 +213,7 @@ pub async fn handle_player_command(
                 match command.name.as_str() {
                     "autopickup" => autopickup(player_id, &args, player, map).await,
                     "uptime" => uptime(player, world).await,
+                    "kills" => kills(player_id, player, map, world).await,
                     _ => {
                         return PlayerCommandResult::NotFound;
                     }

@@ -17,7 +17,7 @@ impl Map {
         if self
             .characters
             .iter()
-            .any(|(_, character)| character.name == name)
+            .any(|(_, character)| character.name == name && !character.hidden)
         {
             player.send(
                 PacketAction::Pong,

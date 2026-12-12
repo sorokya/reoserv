@@ -12,7 +12,14 @@ impl World {
             None => return,
         };
 
-        if self.players.has_character(&name) {
+        let hidden = self
+            .players
+            .player_id_by_name(&name)
+            .and_then(|player_id| self.players.get(&player_id))
+            .and_then(|entry| entry.profile.as_ref())
+            .is_some_and(|profile| profile.hidden);
+
+        if self.players.has_character(&name) && !hidden {
             player.send(
                 PacketAction::Net242,
                 PacketFamily::Players,

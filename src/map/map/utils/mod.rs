@@ -13,6 +13,7 @@ mod get_warp;
 mod give_experience;
 mod give_item;
 mod is_in_bounds;
+mod is_tile_clear;
 mod is_tile_occupied;
 mod is_tile_walkable;
 mod is_tile_walkable_npc;

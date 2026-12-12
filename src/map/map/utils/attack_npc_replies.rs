@@ -36,6 +36,18 @@ struct ExpGain {
 }
 
 impl Map {
+    /// Counts a kill toward the day's `max_kills` limit and returns the
+    /// experience it earns (0 once the limit is passed).
+    fn kill_limited_experience(&mut self, player_id: i32, experience: i32) -> i32 {
+        let max_kills = SETTINGS.load().world.max_kills;
+        let name = match self.characters.get(&player_id) {
+            Some(character) => character.name.clone(),
+            None => return experience,
+        };
+
+        self.world.record_kill(&name, max_kills, experience)
+    }
+
     pub fn attack_npc_reply(
         &mut self,
         player_id: i32,
@@ -235,6 +247,7 @@ impl Map {
             };
 
             for member_id in members_on_map {
+                let experience = self.kill_limited_experience(*member_id, experience);
                 let (leveled_up, level, total_experience, experience_gained) =
                     self.give_experience(*member_id, experience);
                 exp_gains.push(ExpGain {
@@ -246,8 +259,9 @@ impl Map {
                 });
             }
         } else {
+            let experience = self.kill_limited_experience(killer_player_id, npc_data.experience);
             let (leveled_up, level, total_experience, experience_gained) =
-                self.give_experience(killer_player_id, npc_data.experience);
+                self.give_experience(killer_player_id, experience);
             exp_gains.push(ExpGain {
                 player_id: killer_player_id,
                 leveled_up,

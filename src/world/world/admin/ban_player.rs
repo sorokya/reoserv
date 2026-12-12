@@ -13,17 +13,27 @@ impl World {
             return;
         }
 
+        let map_id = self.players.player_id_by_name(&victim_name).and_then(|id| {
+            self.players
+                .get(&id)
+                .and_then(|entry| entry.profile.as_ref())
+                .map(|profile| profile.map_id)
+        });
+
         if let Some(player) = self.players.handle_by_name(&victim_name) {
             player.close("Player banned".to_string());
         }
 
         if !silent {
-            self.broadcast_server_message(&get_lang_string!(
-                &LANG.load().announce_remove,
-                victim = victim_name,
-                name = admin_name,
-                method = "banned"
-            ));
+            self.broadcast_to_map_and_admins(
+                map_id,
+                &get_lang_string!(
+                    &LANG.load().announce_remove,
+                    victim = victim_name,
+                    name = admin_name,
+                    method = "banned"
+                ),
+            );
         }
 
         let db = self.db.clone();

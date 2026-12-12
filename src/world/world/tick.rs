@@ -1,9 +1,26 @@
+use chrono::Timelike;
+
 use crate::{SETTINGS, world::ONE_SECOND};
 
 use super::World;
 
 impl World {
     pub async fn tick(&mut self) {
+        // The original clears the day's kill counts just before midnight, by the
+        // wall clock, then waits for the flag to fall again after midnight.
+        let reset_kill_counters = if SETTINGS.load().world.max_kills > 0 {
+            let now = chrono::Local::now();
+            let time_ms = i64::from(now.num_seconds_from_midnight()) * 1000
+                + i64::from(now.nanosecond() / 1_000_000);
+            kill_counters_due(&mut self.kill_counters_cleared, time_ms)
+        } else {
+            false
+        };
+
+        if reset_kill_counters && let Ok(mut counters) = self.kill_counters.write() {
+            counters.clear();
+        }
+
         let maps = match self.maps {
             Some(ref maps) => maps.values(),
             None => return,
@@ -110,5 +127,60 @@ impl World {
         if self.drain_ticks >= SETTINGS.load().world.drain_rate {
             self.drain_ticks = 0;
         }
+    }
+}
+
+/// The original's midnight check (`Packets::Game_Tick`): true once, just before
+/// midnight, and not again until the flag falls after midnight.
+pub(crate) fn kill_counters_due(cleared: &mut bool, time_ms: i64) -> bool {
+    let stamp = time_ms / 10 + 100;
+
+    if !*cleared {
+        if stamp > 8_620_000 {
+            *cleared = true;
+            return true;
+        }
+    } else if stamp < 100_000 {
+        *cleared = false;
+    }
+
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kill_counters_due;
+
+    // stamp = time_ms / 10 + 100, so the original's "stamp > 8620000" first
+    // holds at 86,199,010 ms (23:56:39.010).
+    const CLEARS_AT: i64 = 86_199_010;
+    // "stamp < 100000" first holds at 998,999 ms after midnight (00:16:38.999).
+    const FLAG_FALLS_AT: i64 = 998_999;
+    const EXACTLY_AT_FALL_BOUNDARY: i64 = 999_000;
+
+    #[test]
+    fn clears_once_before_midnight() {
+        let mut cleared = false;
+
+        assert!(!kill_counters_due(&mut cleared, CLEARS_AT - 10));
+        assert!(!cleared);
+
+        assert!(kill_counters_due(&mut cleared, CLEARS_AT));
+        assert!(cleared);
+
+        // It does not clear again on a later tick.
+        assert!(!kill_counters_due(&mut cleared, CLEARS_AT + 1_000));
+        assert!(cleared);
+    }
+
+    #[test]
+    fn the_flag_falls_after_midnight() {
+        let mut cleared = true;
+
+        assert!(!kill_counters_due(&mut cleared, EXACTLY_AT_FALL_BOUNDARY));
+        assert!(cleared);
+
+        assert!(!kill_counters_due(&mut cleared, FLAG_FALLS_AT));
+        assert!(!cleared);
     }
 }

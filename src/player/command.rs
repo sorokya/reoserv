@@ -8,7 +8,7 @@ use tokio::sync::oneshot;
 
 use crate::{character::Character, errors::InvalidStateError, map::MapHandle};
 
-use super::{ClientState, PartyRequest};
+use super::PartyRequest;
 
 #[derive(Debug)]
 pub enum Command {
@@ -34,14 +34,8 @@ pub enum Command {
     GetPlayerId {
         respond_to: oneshot::Sender<i32>,
     },
-    GetPartyRequest {
-        respond_to: oneshot::Sender<PartyRequest>,
-    },
     GetInteractPlayerId {
         respond_to: oneshot::Sender<Option<i32>>,
-    },
-    GetState {
-        respond_to: oneshot::Sender<ClientState>,
     },
     IsTradeAccepted {
         respond_to: oneshot::Sender<bool>,

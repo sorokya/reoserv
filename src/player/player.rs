@@ -164,6 +164,11 @@ impl Player {
             .record("admin_level", i32::from(character.admin_level));
     }
 
+    pub fn set_state(&mut self, state: ClientState) {
+        self.state = state;
+        self.world.set_player_state(self.id, state);
+    }
+
     pub async fn handle_command(&mut self, command: Command) {
         match command {
             Command::AddGuildCreationPlayer { player_id, name } => {
@@ -199,14 +204,8 @@ impl Player {
             Command::GetPlayerId { respond_to } => {
                 let _ = respond_to.send(self.id);
             }
-            Command::GetPartyRequest { respond_to } => {
-                let _ = respond_to.send(self.party_request);
-            }
             Command::GetInteractPlayerId { respond_to } => {
                 let _ = respond_to.send(self.interact_player_id);
-            }
-            Command::GetState { respond_to } => {
-                let _ = respond_to.send(self.state);
             }
             Command::IsTradeAccepted { respond_to } => {
                 let _ = respond_to.send(self.trade_accepted);
@@ -246,6 +245,7 @@ impl Player {
             }
             Command::SetPartyRequest(request) => {
                 self.party_request = request;
+                self.world.set_player_party_request(self.id, request);
             }
             Command::SetSleepCost(cost) => {
                 self.sleep_cost = Some(cost);

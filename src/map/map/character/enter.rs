@@ -9,6 +9,7 @@ use crate::{
     character::Character,
     deep::{BossPingServerPacket, FAMILY_BOSS},
     utils::in_client_range,
+    world::PlayerProfile,
 };
 
 use super::super::Map;
@@ -69,8 +70,12 @@ impl Map {
             }
         }
 
-        self.characters
-            .insert(character.player_id.unwrap(), character);
+        let player_id = character.player_id.unwrap();
+        let profile = PlayerProfile::from_character(&character, self.id);
+
+        self.characters.insert(player_id, character);
+        self.profile_cache.insert(player_id, profile.clone());
+        self.world.update_player_profile(player_id, profile);
 
         let _ = respond_to.send(());
     }

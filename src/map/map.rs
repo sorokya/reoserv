@@ -8,8 +8,11 @@ use eolib::rng::Rng;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
-    SETTINGS, character::Character, character_saver::CharacterSaverHandle, utils::new_seeded_rng,
-    world::WorldHandle,
+    SETTINGS,
+    character::Character,
+    character_saver::CharacterSaverHandle,
+    utils::new_seeded_rng,
+    world::{PlayerProfile, WorldHandle},
 };
 
 use super::{Chest, Command, Door, Item, Npc, Wedding};
@@ -27,6 +30,7 @@ pub struct Map {
     npcs: Vec<Npc>,
     npcs_initialized: bool,
     characters: HashMap<i32, Character>,
+    profile_cache: HashMap<i32, PlayerProfile>,
     db: crate::db::DbHandle,
     saver: CharacterSaverHandle,
     quake_ticks: i32,
@@ -126,6 +130,7 @@ impl Map {
             npcs: Vec::new(),
             npcs_initialized: false,
             characters: HashMap::new(),
+            profile_cache: HashMap::new(),
             db,
             saver,
             arena_ticks: 0,
@@ -704,6 +709,8 @@ impl Map {
             Command::TimedCleanup => self.timed_cleanup(),
 
             Command::TimedUsage => self.timed_usage(),
+
+            Command::TimedProfileSync => self.timed_profile_sync(),
 
             Command::ToggleHidden { player_id } => self.toggle_hidden(player_id),
 

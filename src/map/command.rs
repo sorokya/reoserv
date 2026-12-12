@@ -486,6 +486,7 @@ pub enum Command {
     TimedAutoPickup,
     TimedCleanup,
     TimedUsage,
+    TimedProfileSync,
     ToggleHidden {
         player_id: i32,
     },
@@ -688,6 +689,7 @@ impl Command {
             Command::TimedAutoPickup => "TimedAutoPickup",
             Command::TimedCleanup => "TimedCleanup",
             Command::TimedUsage => "TimedUsage",
+            Command::TimedProfileSync => "TimedProfileSync",
             Command::ToggleHidden { .. } => "ToggleHidden",
             Command::Unequip { .. } => "Unequip",
             Command::UpdateGuildRank { .. } => "UpdateGuildRank",

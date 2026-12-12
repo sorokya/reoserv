@@ -27,7 +27,7 @@ use crate::{
 };
 
 use super::{
-    ClientState, Command, PartyRequest, Socket,
+    Command, PartyRequest, Socket,
     packet_bus::{IncomingFrame, Outgoing, PlayerConnection, frame_packet},
     player::Player,
 };
@@ -41,6 +41,18 @@ pub struct PlayerHandle {
 }
 
 impl PlayerHandle {
+    #[cfg(test)]
+    pub(crate) fn test_handle() -> Self {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (writer, _writer_rx) = mpsc::channel(1);
+        Self {
+            tx,
+            writer,
+            server_enryption_multiple: Arc::new(AtomicU8::new(0)),
+            slow_consumer: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     pub fn new(
         id: i32,
         socket: Socket,
@@ -123,18 +135,6 @@ impl PlayerHandle {
         }
     }
 
-    pub async fn get_party_request(
-        &self,
-    ) -> Result<PartyRequest, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetPartyRequest { respond_to: tx });
-        match timeout(REQUEST_TIMEOUT, rx).await {
-            Ok(Ok(party_request)) => Ok(party_request),
-            Ok(Err(_)) => Err("Failed to get party request. Channel closed".into()),
-            Err(_) => Err("Timed out waiting for get party request".into()),
-        }
-    }
-
     pub async fn get_player_id(&self) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerId { respond_to: tx });
@@ -156,16 +156,6 @@ impl PlayerHandle {
             Ok(Ok(id)) => Ok(id),
             Ok(Err(_)) => Err("Failed to get interact player id. Channel closed".into()),
             Err(_) => Err("Timed out waiting for get interact player id".into()),
-        }
-    }
-
-    pub async fn get_state(&self) -> Result<ClientState, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetState { respond_to: tx });
-        match timeout(REQUEST_TIMEOUT, rx).await {
-            Ok(Ok(state)) => Ok(state),
-            Ok(Err(_)) => Err("Failed to get state. Channel closed".into()),
-            Err(_) => Err("Timed out waiting for get state".into()),
         }
     }
 

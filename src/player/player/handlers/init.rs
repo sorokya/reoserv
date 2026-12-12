@@ -161,7 +161,7 @@ impl Player {
         self.bus
             .server_enryption_multiple
             .store(server_enryption_multiple, Ordering::Relaxed);
-        self.state = ClientState::Initialized;
+        self.set_state(ClientState::Initialized);
 
         let _ = self
             .bus

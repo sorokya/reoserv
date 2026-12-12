@@ -19,16 +19,14 @@ impl World {
             return;
         }
 
-        self.players.remove(&player_id);
+        self.players.remove(player_id);
 
         if account_id > 0 {
             self.accounts.retain(|id| *id != account_id);
         }
 
-        if let Some(character_name) = character_name
-            && self.characters.contains_key(&character_name)
-        {
-            self.characters.remove(&character_name);
+        if let Some(character_name) = character_name {
+            self.players.remove_character(&character_name);
         }
 
         if let Some(guild_tag) = guild_tag {

@@ -1,9 +1,9 @@
 use crate::{
     character_saver::CharacterSaverHandle, connection_log::ConnectionLog,
-    errors::DataNotFoundError, map::MapHandle, player::PlayerHandle,
+    errors::DataNotFoundError, map::MapHandle,
 };
 
-use super::{Command, Party, load_maps::load_maps};
+use super::{Command, Party, PlayerDirectory, load_maps::load_maps};
 use chrono::Utc;
 use std::{
     collections::HashMap,
@@ -17,10 +17,9 @@ use tokio::sync::{Notify, mpsc::UnboundedReceiver};
 #[derive(Debug)]
 pub struct World {
     pub rx: UnboundedReceiver<Command>,
-    players: HashMap<i32, PlayerHandle>,
+    players: PlayerDirectory,
     accounts: Vec<i32>,
     pending_logins: Vec<i32>,
-    characters: HashMap<String, i32>,
     guilds: HashMap<String, Vec<i32>>,
     db: crate::db::DbHandle,
     saver: CharacterSaverHandle,
@@ -70,10 +69,9 @@ impl World {
             rx,
             db,
             saver,
-            players: HashMap::new(),
+            players: PlayerDirectory::new(),
             accounts: Vec::new(),
             pending_logins: Vec::new(),
-            characters: HashMap::new(),
             guilds: HashMap::new(),
             maps: None,
             parties: Vec::new(),
@@ -101,10 +99,7 @@ impl World {
                 player_id,
                 target_player_id,
                 request_type,
-            } => {
-                self.accept_party_request(player_id, target_player_id, request_type)
-                    .await
-            }
+            } => self.accept_party_request(player_id, target_player_id, request_type),
 
             Command::AddConnection { ip, respond_to } => {
                 self.connection_log.add_connection(&ip);
@@ -129,7 +124,7 @@ impl World {
                 name,
                 guild_tag,
             } => {
-                self.characters.insert(name, player_id);
+                self.players.add_character(player_id, name);
                 if let Some(guild_tag) = guild_tag {
                     match self.guilds.get_mut(&guild_tag) {
                         Some(guild) => {
@@ -161,21 +156,18 @@ impl World {
             } => self.add_player(player_id, player, respond_to),
 
             Command::BroadcastAdminMessage { name, message } => {
-                self.broadcast_admin_message(&name, &message).await
+                self.broadcast_admin_message(&name, &message)
             }
 
             Command::BroadcastAnnouncement { name, message } => {
-                self.broadcast_announcement(&name, &message).await
+                self.broadcast_announcement(&name, &message)
             }
 
             Command::BroadcastGlobalMessage {
                 player_id: target_player_id,
                 name,
                 message,
-            } => {
-                self.broadcast_global_message(target_player_id, &name, &message)
-                    .await
-            }
+            } => self.broadcast_global_message(target_player_id, &name, &message),
 
             Command::BroadcastPartyMessage { player_id, message } => {
                 self.broadcast_party_message(player_id, message);
@@ -209,7 +201,7 @@ impl World {
             ),
 
             Command::GetCharacterByName { name, respond_to } => {
-                let _ = respond_to.send(self.get_character_by_name(&name).await);
+                self.get_character_by_name(&name, respond_to);
             }
 
             Command::GetConnectionCount { respond_to } => {
@@ -248,11 +240,15 @@ impl World {
                 player_id,
                 respond_to,
             } => {
-                let _ = respond_to.send(self.players.get(&player_id).cloned());
+                let _ = respond_to.send(
+                    self.players
+                        .get(&player_id)
+                        .map(|entry| entry.handle.clone()),
+                );
             }
 
             Command::GetPlayerCount { respond_to } => {
-                let _ = respond_to.send(self.characters.len() as i32);
+                let _ = respond_to.send(self.players.character_count() as i32);
             }
 
             Command::GetStartTime { respond_to } => {
@@ -315,23 +311,35 @@ impl World {
                 player_id,
                 reportee_name,
                 message,
-            } => self.report_player(player_id, reportee_name, message).await,
+            } => self.report_player(player_id, reportee_name, message),
 
-            Command::RequestPartyList { player_id } => self.refresh_party(player_id).await,
+            Command::RequestPartyList { player_id } => self.refresh_party(player_id),
 
             Command::ReloadMap { map_id } => self.reload_map(map_id).await,
 
             Command::Save => self.save_async(),
 
             Command::SendAdminMessage { player_id, message } => {
-                self.send_admin_message(player_id, message).await
+                self.send_admin_message(player_id, message)
             }
 
             Command::SendPrivateMessage {
                 player_id,
                 to,
                 message,
-            } => self.send_private_message(player_id, &to, &message).await,
+            } => self.send_private_message(player_id, &to, &message),
+
+            Command::SetPlayerState { player_id, state } => {
+                self.players.set_state(player_id, state);
+            }
+
+            Command::SetPlayerPartyRequest { player_id, request } => {
+                self.players.set_party_request(player_id, request);
+            }
+
+            Command::UpdatePlayerProfile { player_id, profile } => {
+                self.players.set_profile(player_id, profile);
+            }
 
             Command::SetCharacterProperty {
                 name,
@@ -368,10 +376,7 @@ impl World {
                 admin_name,
                 duration,
                 silent,
-            } => {
-                self.ban_player(victim_name, admin_name, duration, silent)
-                    .await
-            }
+            } => self.ban_player(victim_name, admin_name, duration, silent),
 
             Command::FindPlayer { player_id, name } => self.find_player(player_id, name),
 

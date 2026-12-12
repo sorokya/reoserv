@@ -44,7 +44,7 @@ impl Player {
             return;
         }
 
-        self.state = ClientState::Accepted;
+        self.set_state(ClientState::Accepted);
     }
 
     pub async fn handle_connection(&mut self, action: PacketAction, reader: EoReader) {

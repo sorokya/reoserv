@@ -2,16 +2,14 @@ use super::super::World;
 use crate::{LANG, db::insert_params};
 
 impl World {
-    pub async fn ban_player(
+    pub fn ban_player(
         &mut self,
         victim_name: String,
         admin_name: String,
         duration: String,
         silent: bool,
     ) {
-        if let Some(player_id) = self.characters.get(&victim_name)
-            && let Some(player) = self.players.get(player_id)
-        {
+        if let Some(player) = self.players.handle_by_name(&victim_name) {
             player.close("Player banned".to_string());
         }
 

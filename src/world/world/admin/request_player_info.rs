@@ -12,17 +12,12 @@ impl World {
     // TODO: Work when player offline
     pub fn request_player_info(&mut self, player_id: i32, name: String) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player.to_owned(),
+            Some(entry) => entry.handle.clone(),
             None => return,
         };
 
-        let target_player_id = match self.characters.get(&name) {
-            Some(player_id) => player_id,
-            None => return,
-        };
-
-        let target = match self.players.get(target_player_id) {
-            Some(player) => player.to_owned(),
+        let target = match self.players.handle_by_name(&name) {
+            Some(player) => player,
             None => return,
         };
 

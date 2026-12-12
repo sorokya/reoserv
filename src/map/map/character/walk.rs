@@ -9,6 +9,7 @@ use eolib::protocol::{
 
 use crate::{
     SETTINGS,
+    map::QUERY_RADIUS,
     utils::{get_next_coords, in_client_range},
 };
 
@@ -42,12 +43,13 @@ impl Map {
             Some((previous_coords, coords, player, hidden))
         } {
             if let Some(character) = self.characters.get_mut(&player_id) {
-                character.coords = coords;
                 character.direction = direction;
                 character.entered_coord();
                 character.warp_suck_ticks = SETTINGS.load().world.warp_suck_rate;
                 character.ghost_ticks = SETTINGS.load().world.ghost_rate;
             }
+
+            self.set_character_coords(player_id, coords);
 
             if let Some(warp) = self.get_warp(&coords) {
                 let character = match self.characters.get(&player_id) {
@@ -88,7 +90,14 @@ impl Map {
             let packet = {
                 let mut packet = WalkReplyServerPacket::default();
 
-                for (other_id, character) in self.characters.iter() {
+                let mut player_ids = Vec::new();
+                self.nearby_character_ids(&coords, QUERY_RADIUS, &mut player_ids);
+
+                for other_id in player_ids.iter() {
+                    let Some(character) = self.characters.get(other_id) else {
+                        continue;
+                    };
+
                     if *other_id != player_id
                         && !character.hidden
                         && in_client_range(&coords, &character.coords)

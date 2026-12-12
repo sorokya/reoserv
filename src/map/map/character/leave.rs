@@ -20,7 +20,7 @@ impl Map {
             self.cancel_trade(player_id, interact_player_id);
         }
 
-        let target = match self.characters.remove(&player_id) {
+        let target = match self.remove_character(player_id) {
             Some(character) => character,
             None => return,
         };

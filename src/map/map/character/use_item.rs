@@ -23,7 +23,7 @@ use eolib::{
 
 use crate::{
     ITEM_DB, SETTINGS, SPELL_DB, character::EquipmentSlot, deep::AVATAR_CHANGE_TYPE_SKIN,
-    utils::in_client_range,
+    map::QUERY_RADIUS, utils::in_client_range,
 };
 
 use super::super::Map;
@@ -323,9 +323,18 @@ impl Map {
 
                     let agree_buf = writer.to_byte_array();
 
-                    for (is_deep, player) in self.characters.iter().filter_map(|(id, c)| {
-                        if *id != player_id || in_client_range(&c.coords, &character_coords) {
-                            c.player.as_ref().map(|player| (c.is_deep, player))
+                    let mut nearby_ids = Vec::new();
+                    self.nearby_character_ids(&character_coords, QUERY_RADIUS, &mut nearby_ids);
+
+                    for (is_deep, player) in nearby_ids.iter().filter_map(|id| {
+                        let character = self.characters.get(id)?;
+
+                        if *id != player_id || in_client_range(&character.coords, &character_coords)
+                        {
+                            character
+                                .player
+                                .as_ref()
+                                .map(|player| (character.is_deep, player))
                         } else {
                             None
                         }

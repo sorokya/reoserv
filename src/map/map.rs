@@ -15,7 +15,7 @@ use crate::{
     world::{PlayerProfile, WorldHandle},
 };
 
-use super::{Chest, Command, Door, Item, Npc, Wedding};
+use super::{Chest, Command, Door, Item, Npc, SpatialGrid, Wedding};
 
 pub struct Map {
     pub rx: UnboundedReceiver<Command>,
@@ -30,6 +30,7 @@ pub struct Map {
     npcs: Vec<Npc>,
     npcs_initialized: bool,
     characters: HashMap<i32, Character>,
+    spatial_grid: SpatialGrid,
     profile_cache: HashMap<i32, PlayerProfile>,
     db: crate::db::DbHandle,
     saver: CharacterSaverHandle,
@@ -130,6 +131,7 @@ impl Map {
             npcs: Vec::new(),
             npcs_initialized: false,
             characters: HashMap::new(),
+            spatial_grid: SpatialGrid::new(),
             profile_cache: HashMap::new(),
             db,
             saver,

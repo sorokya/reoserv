@@ -20,7 +20,7 @@ use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with
 use crate::{
     DROP_DB, FORMULAS, GLOBAL_DROPS, NPC_DB, SETTINGS,
     deep::{BossPingServerPacket, FAMILY_BOSS},
-    map::Item,
+    map::{Item, QUERY_RADIUS},
     utils::in_client_range,
 };
 
@@ -153,9 +153,14 @@ impl Map {
 
             let buf = writer.to_byte_array();
 
-            for player in self.characters.values().filter_map(|c| {
-                if c.is_deep && in_client_range(&c.coords, &npc.coords) {
-                    c.player.as_ref()
+            let mut npc_player_ids = Vec::new();
+            self.nearby_character_ids(&npc.coords, QUERY_RADIUS, &mut npc_player_ids);
+
+            for player in npc_player_ids.iter().filter_map(|player_id| {
+                let character = self.characters.get(player_id)?;
+
+                if character.is_deep && in_client_range(&character.coords, &npc.coords) {
+                    character.player.as_ref()
                 } else {
                     None
                 }
@@ -306,7 +311,33 @@ impl Map {
                 .collect();
 
             if !party_gains.is_empty() {
-                for (player_id, character) in self.characters.iter() {
+                // Recipients must be near a party member that actually
+                // levelled up, so the union of cells around those members is
+                // a complete superset.
+                let mut gain_coords = Vec::new();
+                for gain in &party_gains {
+                    if gain.level_up > 0
+                        && let Some(gain_character) = self.characters.get(&gain.player_id)
+                    {
+                        gain_coords.push(gain_character.coords);
+                    }
+                }
+
+                let mut nearby_ids = Vec::new();
+                let mut candidate_ids = Vec::new();
+                for coords in &gain_coords {
+                    self.nearby_character_ids(coords, QUERY_RADIUS, &mut nearby_ids);
+                    candidate_ids.extend_from_slice(&nearby_ids);
+                }
+                candidate_ids.sort_unstable();
+                candidate_ids.dedup();
+
+                for player_id in candidate_ids.iter() {
+                    let character = match self.characters.get(player_id) {
+                        Some(character) => character,
+                        None => continue,
+                    };
+
                     if *player_id == killer_player_id || party.members.contains(player_id) {
                         continue;
                     }
@@ -491,9 +522,14 @@ impl Map {
 
             let buf = writer.to_byte_array();
 
-            for player in self.characters.values().filter_map(|c| {
-                if c.is_deep && in_client_range(&c.coords, &npc_coords) {
-                    c.player.as_ref()
+            let mut npc_player_ids = Vec::new();
+            self.nearby_character_ids(&npc_coords, QUERY_RADIUS, &mut npc_player_ids);
+
+            for player in npc_player_ids.iter().filter_map(|player_id| {
+                let character = self.characters.get(player_id)?;
+
+                if character.is_deep && in_client_range(&character.coords, &npc_coords) {
+                    character.player.as_ref()
                 } else {
                     None
                 }

@@ -22,71 +22,76 @@ impl Map {
             None => return,
         };
 
-        let character = match self.characters.get_mut(&player_id) {
-            Some(character) => character,
+        let (current_coords, sit_state, hidden, player) = match self.characters.get(&player_id) {
+            Some(character) => (
+                character.coords,
+                character.sit_state,
+                character.hidden,
+                character.player.clone(),
+            ),
             None => {
                 tracing::error!("Failed to get character {}", player_id);
                 return;
             }
         };
 
-        if character.sit_state != SitState::Stand {
+        if sit_state != SitState::Stand {
             return;
         }
 
-        if get_distance(&character.coords, &coords) > 1 {
+        if get_distance(&current_coords, &coords) > 1 {
             return;
         }
 
-        character.direction = match tile {
+        let direction = match tile {
             MapTileSpec::ChairDown
-                if character.coords.y - 1 == coords.y && character.coords.x == coords.x =>
+                if current_coords.y - 1 == coords.y && current_coords.x == coords.x =>
             {
                 Direction::Down
             }
             MapTileSpec::ChairUp
-                if character.coords.y + 1 == coords.y && character.coords.x == coords.x =>
+                if current_coords.y + 1 == coords.y && current_coords.x == coords.x =>
             {
                 Direction::Up
             }
             MapTileSpec::ChairRight
-                if character.coords.y == coords.y && character.coords.x - 1 == coords.x =>
+                if current_coords.y == coords.y && current_coords.x - 1 == coords.x =>
             {
                 Direction::Right
             }
             MapTileSpec::ChairLeft
-                if character.coords.y == coords.y && character.coords.x + 1 == coords.x =>
+                if current_coords.y == coords.y && current_coords.x + 1 == coords.x =>
             {
                 Direction::Left
             }
             MapTileSpec::ChairUpLeft
-                if character.coords.y + 1 == coords.y && character.coords.x == coords.x =>
+                if current_coords.y + 1 == coords.y && current_coords.x == coords.x =>
             {
                 Direction::Up
             }
             MapTileSpec::ChairUpLeft
-                if character.coords.y == coords.y && character.coords.x + 1 == coords.x =>
+                if current_coords.y == coords.y && current_coords.x + 1 == coords.x =>
             {
                 Direction::Left
             }
             MapTileSpec::ChairDownRight
-                if character.coords.y - 1 == coords.y && character.coords.x == coords.x =>
+                if current_coords.y - 1 == coords.y && current_coords.x == coords.x =>
             {
                 Direction::Down
             }
             MapTileSpec::ChairDownRight
-                if character.coords.y == coords.y && character.coords.x - 1 == coords.x =>
+                if current_coords.y == coords.y && current_coords.x - 1 == coords.x =>
             {
                 Direction::Right
             }
             MapTileSpec::ChairAll => {
-                if character.coords.y - 1 == coords.y && character.coords.x == coords.x {
+                if current_coords.y - 1 == coords.y && current_coords.x == coords.x {
                     Direction::Down
-                } else if character.coords.y + 1 == coords.y && character.coords.x == coords.x {
+                } else if current_coords.y + 1 == coords.y && current_coords.x == coords.x {
                     Direction::Up
-                } else if character.coords.y == coords.y && character.coords.x - 1 == coords.x {
+                } else if current_coords.y == coords.y && current_coords.x - 1 == coords.x {
                     Direction::Right
-                } else if character.coords.y == coords.y && character.coords.x + 1 == coords.x {
+                } else if current_coords.y == coords.y && current_coords.x + 1 == coords.x {
                     Direction::Left
                 } else {
                     return;
@@ -95,24 +100,26 @@ impl Map {
             _ => return,
         };
 
-        character.coords = coords;
-        character.sit_state = SitState::Chair;
+        if let Some(character) = self.characters.get_mut(&player_id) {
+            character.direction = direction;
+            character.sit_state = SitState::Chair;
+        }
 
-        if let Some(player) = character.player.as_ref() {
+        self.set_character_coords(player_id, coords);
+
+        if let Some(player) = player.as_ref() {
             player.send(
                 PacketAction::Reply,
                 PacketFamily::Chair,
                 &ChairReplyServerPacket {
                     player_id,
                     coords,
-                    direction: character.direction,
+                    direction,
                 },
             );
         }
 
-        if !character.hidden {
-            let direction = character.direction;
-
+        if !hidden {
             self.send_packet_near_player(
                 player_id,
                 PacketAction::Player,

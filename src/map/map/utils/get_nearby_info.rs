@@ -3,6 +3,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     character::Character,
+    map::QUERY_RADIUS,
     utils::{MAX_NEARBY_CHARACTERS, in_client_range, take_nearest},
 };
 
@@ -24,7 +25,10 @@ impl Map {
                 nearby_npcs.push(npc.to_map_info());
             }
         }
-        for character in self.characters.values() {
+        let mut player_ids = Vec::new();
+        self.nearby_character_ids(&target.coords, QUERY_RADIUS, &mut player_ids);
+
+        for character in player_ids.iter().filter_map(|id| self.characters.get(id)) {
             if player_id == character.player_id.unwrap()
                 || (!character.hidden && in_client_range(&target.coords, &character.coords))
             {

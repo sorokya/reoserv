@@ -396,7 +396,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             };
 
-            let player = PlayerHandle::new(
+            let (player, unstarted_player) = PlayerHandle::new(
                 player_id,
                 Socket::Standard(socket),
                 ip.clone(),
@@ -408,11 +408,15 @@ async fn main() -> anyhow::Result<()> {
             let player_handle = player.clone();
             if let Err(e) = server_world.add_player(player_id, player) {
                 tracing::warn!("Failed to add player: {}", e);
+                unstarted_player.start();
                 player_handle.close("Failed to add player".to_string());
                 server_player_id_allocator.release(player_id);
                 server_world.drop_player(player_id, ip, 0, &None, &None);
                 continue;
             }
+
+            // Start the actor only after the world has the add_player queued (see UnstartedPlayer).
+            unstarted_player.start();
 
             let connection_count = match server_world.get_connection_count().await {
                 Ok(count) => count,
@@ -525,7 +529,7 @@ async fn main() -> anyhow::Result<()> {
                     }
                 };
 
-                let player = PlayerHandle::new(
+                let (player, unstarted_player) = PlayerHandle::new(
                     player_id,
                     Socket::Web(websocket),
                     ip.clone(),
@@ -537,11 +541,15 @@ async fn main() -> anyhow::Result<()> {
                 let player_handle = player.clone();
                 if let Err(e) = websocket_world.add_player(player_id, player) {
                     tracing::warn!("Failed to add player: {}", e);
+                    unstarted_player.start();
                     player_handle.close("Failed to add player".to_string());
                     websocket_player_id_allocator.release(player_id);
                     websocket_world.drop_player(player_id, ip, 0, &None, &None);
                     continue;
                 }
+
+                // Start the actor only after the world has the add_player queued (see UnstartedPlayer).
+                unstarted_player.start();
 
                 let connection_count = match websocket_world.get_connection_count().await {
                     Ok(count) => count,

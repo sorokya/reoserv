@@ -62,21 +62,23 @@ impl PlayerHandle {
         world: WorldHandle,
         db: crate::db::DbHandle,
         saver: crate::character_saver::CharacterSaverHandle,
-    ) -> Self {
+    ) -> (Self, UnstartedPlayer) {
         let connection = PlayerConnection::new(socket);
         let writer = connection.writer.clone();
         let writer_closed = connection.writer_closed.clone();
 
         let (tx, rx) = mpsc::unbounded_channel();
         let player = Player::new(id, connection, ip, connected_at, rx, world, db, saver);
-        tokio::spawn(run_player(player));
 
-        Self {
-            tx,
-            writer,
-            writer_closed,
-            slow_consumer: Arc::new(AtomicBool::new(false)),
-        }
+        (
+            Self {
+                tx,
+                writer,
+                writer_closed,
+                slow_consumer: Arc::new(AtomicBool::new(false)),
+            },
+            UnstartedPlayer { player },
+        )
     }
 
     /// Waits until the writer task has finished (after draining `Outgoing::Close`).
@@ -317,6 +319,21 @@ impl PlayerHandle {
 
     pub fn update_guild_tag(&self, guild_tag: &Option<String>) {
         let _ = self.tx.send(Command::UpdateGuildTag(guild_tag.clone()));
+    }
+}
+
+/// A player actor that has been built but not yet started. Register its handle with the
+/// world (`WorldHandle::add_player`) before calling [`UnstartedPlayer::start`]: the actor's
+/// `drop_player` on disconnect then always reaches the world after the `add_player`, so a
+/// connection that closes immediately cannot leave a stale directory entry or leak its id.
+#[must_use = "the player actor only runs once `start` is called"]
+pub struct UnstartedPlayer {
+    player: Player,
+}
+
+impl UnstartedPlayer {
+    pub fn start(self) {
+        tokio::spawn(run_player(self.player));
     }
 }
 

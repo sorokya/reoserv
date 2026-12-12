@@ -7,7 +7,7 @@ use eolib::protocol::net::{
     },
 };
 
-use crate::{SETTINGS, player::PartyRequest, utils::in_client_range};
+use crate::{SETTINGS, player::PartyRequest};
 
 use super::super::Map;
 
@@ -24,24 +24,7 @@ impl Map {
             None => return,
         };
 
-        let target_character = match self.characters.get(&target_player_id) {
-            Some(character) => character,
-            None => return,
-        };
-
-        if target_character.hidden
-            || target_character.captcha_open
-            || !in_client_range(&character.coords, &target_character.coords)
-        {
-            return;
-        }
-
         let player = match character.player.as_ref() {
-            Some(player) => player.to_owned(),
-            None => return,
-        };
-
-        let target = match target_character.player.as_ref() {
             Some(player) => player.to_owned(),
             None => return,
         };
@@ -51,6 +34,12 @@ impl Map {
         let world = self.world.to_owned();
 
         tokio::spawn(async move {
+            // The original addresses the target by player id alone, so party
+            // requests work across maps and at any distance (Packets.cpp:4567-4617).
+            let target = match world.get_player(target_player_id).await {
+                Ok(Some(target)) => target,
+                _ => return,
+            };
             if let Ok(Some(party)) = world.get_player_party(target_player_id).await {
                 let reply_code = match request {
                     PartyRequest::Join(_) => {

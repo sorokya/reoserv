@@ -22,14 +22,12 @@ copy it.
    only stops attacks; pickups, buys and withdrawals still go through).
 2. **reoserv's extras stay as they are**: the login lockout after 3 wrong passwords, the client version
    window (newer clients need it) and the commands the original lacks.
-3. **Long-message normalisation ports only the 128-character cap and the lower-casing past 40 capitals.**
-   The original's symbol stripping also counts spaces and digits as symbols (and the letter W), so it
-   deletes spaces from long messages; it is left out.
+3. **Long-message normalisation ports only the 128-character cap.** The lower-casing of long messages
+   with more than 40 capitals is not wanted, and the original's symbol stripping also counts spaces and
+   digits as symbols (and the letter W), so it deletes spaces from long messages; both are left out.
 4. **Limits refuse rather than ban.** The original bans the IP for 20 minutes for a shop transaction over
    100 items, and for 4 hours for repeated trade requests. reoserv refuses the action and logs it.
-5. **Maximum frame length** defaults to the original's 300 bytes only after checking that no legitimate
-   0.0.28 client packet is longer (board posts and guild descriptions are the candidates); otherwise the
-   default is the longest legitimate packet, rounded up.
+5. **Maximum frame length** defaults to the original's 300 bytes (client packets are short).
 
 ## How the work runs
 
@@ -72,7 +70,7 @@ copy it.
 **A3 — accounts, protocol, guilds** (`handlers/character.rs`, `packet_bus.rs`, `handlers/guild.rs`)
 - Character Create re-checks the character count, replies `Full`, and consumes the session id; Character
   Request replies `FullRequest` (T1-#2).
-- Maximum frame length, configurable (`server.max_packet_length`, see assumption 5); longer frames close the
+- Maximum frame length, configurable (`server.max_packet_length`, default 300); longer frames close the
   connection (T1-#19).
 - Guild Take and the other guild handlers return early for guildless players instead of unwrapping (T1-#8).
 
@@ -96,8 +94,7 @@ copy it.
 - Per-player budgets refilled each regen period: 30 local messages (`chat.local_budget`) and 3 global
   (`chat.global_budget`). Over budget, the message is dropped.
 - Global chat refused on the jail map. Announcements honour the global lock.
-- Messages capped at 128 characters (`chat.max_length`); long messages (60+) with more than 40 capitals
-  lower-cased (`chat.lowercase_shouting`).
+- Messages capped at 128 characters (`chat.max_length`).
 
 **B2 — ground items** (`drop_item.rs`, `add_item.rs`, `timed_cleanup.rs`)
 - 20 drops per regen period (`limits.drop_budget`).

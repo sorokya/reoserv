@@ -1,6 +1,9 @@
-use eolib::protocol::net::{PacketAction, PacketFamily, server::JukeboxMsgServerPacket};
+use eolib::protocol::{
+    net::{PacketAction, PacketFamily, server::JukeboxMsgServerPacket},
+    r#pub::SkillType,
+};
 
-use crate::{ITEM_DB, SETTINGS};
+use crate::{ITEM_DB, SETTINGS, SPELL_DB};
 
 use super::super::Map;
 
@@ -44,6 +47,18 @@ impl Map {
             }
             None => return,
         };
+
+        if !character.spells.iter().any(|s| {
+            let spell_db = SPELL_DB.load();
+            let spell_data = match spell_db.skills.get(s.id as usize - 1) {
+                Some(spell) => spell,
+                None => return false,
+            };
+
+            spell_data.r#type == SkillType::Bard
+        }) {
+            return;
+        }
 
         self.send_packet_near_player(
             player_id,

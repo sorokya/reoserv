@@ -761,9 +761,7 @@ impl MapHandle {
     pub async fn save_async(&self) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::SaveAsync { respond_to: tx });
-        timeout(Duration::from_secs(5), rx)
-            .await
-            .map_err(|_| "Failed to save map. Timeout".to_string())?
+        rx.await
             .map_err(|_| "Failed to save map. Channel closed".to_string())
     }
 

@@ -496,7 +496,9 @@ async fn main() -> anyhow::Result<()> {
     }
 
     tracing::info!("Shutting down server...");
-    world.shutdown().await.expect("Failed to shutdown. Timeout");
+    if let Err(e) = world.shutdown().await {
+        tracing::error!("Failed to shut down cleanly: {}", e);
+    }
 
     Ok(())
 }

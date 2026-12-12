@@ -457,7 +457,7 @@ impl WorldHandle {
     pub async fn shutdown(&self) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::Shutdown { respond_to: tx });
-        timeout(Duration::from_secs(5), rx)
+        timeout(Duration::from_secs(60), rx)
             .await
             .map_err(|_| "Failed to shutdown. Timeout".to_string())?
             .map_err(|_| "Failed to shutdown. Channel closed".to_string())

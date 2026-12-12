@@ -8,11 +8,16 @@ use super::World;
 
 impl World {
     pub async fn shutdown(&mut self, respond_to: oneshot::Sender<()>) {
+        // Persist characters before telling clients to disconnect. Player tasks save again when
+        // their connections close, but the runtime may exit before those saves finish.
+        self.save_async().await;
+
         let packet = MessageCloseServerPacket::new();
         let mut writer = EoWriter::new();
 
         if let Err(e) = packet.serialize(&mut writer) {
             tracing::error!("Failed to serialize MessageCloseServerPacket: {}", e);
+            let _ = respond_to.send(());
             return;
         }
 
@@ -26,8 +31,6 @@ impl World {
                 tracing::error!("Failed to send shutdown packet to player: {}", e);
             }
         }
-
-        self.save_async().await;
 
         let _ = respond_to.send(());
     }

@@ -1,6 +1,21 @@
 # Performance & actor-decoupling refactor plan
 
-Status: proposal · Context: EO Verity re-benchmark (issues 4, 5, 6, plus chat p99 of 8.2 s at 2,000 players)
+Status: phases 0–2 done on `perf/actor-refactor` · Context: EO Verity re-check of master 6ab1cf7
+(the branch base): issues 1–3 fixed upstream; open are 4 (shutdown hang), 5 (nearby-list
+overflow) and 6 (ping-timeout stall from 3,000 to 4,000 players, chat p99 8.2 s at 2,000).
+
+## What the 6ab1cf7 re-check changed
+
+- **Issue 6 is CPU-bound, not only wait-bound.** Server CPU was 192 % of a 200 % cap at 3,000
+  players; a 4-CPU load generator didn't help. The 2,525 "player_tick took 20.9 s" slow spans
+  are the ping-timeout *closes* themselves (the span covers ping → close → map.leave → save →
+  drop_player), i.e. a symptom. So CPU efficiency (new Phase 3) now comes before the remaining
+  decoupling work.
+- **Issue 4's hang is a deadlock on master:** `World::shutdown` waits on every player's
+  `SendAwait` through the player actor, while a closing player sits in `Player::close` awaiting
+  `world.drop_player`, which the shutting-down world never handles. Already broken on this
+  branch (close packets go straight to the writer queue); Phase 5 removes the remaining wait.
+- **Issue 5** is the nearby-list overflow fixed in Phase 0 (68,360 failed packets on 6ab1cf7).
 
 ## The problem in one paragraph
 
@@ -125,43 +140,56 @@ Ownership after the refactor:
       request to the owning map with the requester's id, and the map sends the reply
       packet to the requester directly. Nobody awaits.
 
-## Phase 3: Players and maps stop querying each other
+## Phase 3: CPU efficiency (Issue 6)
 
-- [ ] Map registry: replace `world.get_map(...).await` (14 sites) with a global
+- [ ] Tracing overhead: `.cargo/config.toml` sets `--cfg tokio_unstable` and tokio has its
+      `tracing` feature, and `SlowSpanLayer` has no filter, so every tokio task, poll,
+      oneshot, timer and channel creates and dispatches a span, as does every
+      `trace!`/`debug!` callsite (e.g. `trace!("Send: ...")` per packet per recipient).
+      Drop `tokio_unstable`, the `console` feature, `console-subscriber` and tokio's
+      `tracing` feature; give `SlowSpanLayer` a per-layer filter for application spans only.
+- [ ] Move framing + encryption from the sender into each connection's writer task. Since
+      Phase 1c a broadcast on a crowded map makes the *map actor* copy and encrypt the packet
+      once per recipient, serially; on master that ran in each recipient's player actor.
+      Safe because nothing is sent before the init reply and eolib never encrypts init
+      packets, so the writer can read the current encryption multiple at write time.
+- [ ] Spatial grid per map for range queries (walk/attack/emote broadcasts, nearby info):
+      O(nearby) instead of O(characters on map). The benchmark packs walkers around each
+      map's centre, which is the worst case for the current full scans.
+- [ ] Serialize each broadcast packet once and share the `Bytes` (verify walk/face/emote).
+
+## Phase 4: Remaining actor waits
+
+Most player→map `map.get_character` calls (talk, guild, admin) and the map's trade checks
+already run in spawned tasks, so they don't block an actor; they just push a full
+`Character` clone through the map. What still blocks:
+
+- [ ] Map registry: replace every `world.get_map(...).await` (warp, death, login, character
+      select, admin commands, boards, trade, divorce) with a global
       `ArcSwap<HashMap<i32, MapHandle>>` updated by `load_maps`/`reload_map`.
-- [ ] Remove `Player::GetCharacter` forwarding to the map. The 19
-      `map.get_character(..).await` sites in player handlers (`talk.rs`, `guild.rs`,
-      `admin_interact.rs`) become map commands: the player sends intent
-      (`GuildCreate { .. }`, `TalkTell { .. }`), the map validates against the character
-      it owns and responds via packets / follow-up commands.
-- [ ] Move per-interaction state the map needs (trade accepted flag, board id,
-      interact ids) onto the map side, so that `accept_trade`, `send_trade_update`,
-      and the board handlers stop awaiting players.
-- [ ] `Player::close`: `map.leave` returns the character via a message, save goes to
-      the save worker, `world.drop_player` becomes fire-and-forget. A disconnect
-      storm then no longer waits on a busy world.
+- [ ] `Player::GetCharacter` awaits `map.get_character` inside the player actor: answer from a
+      spawned task, and reply with an error instead of dropping `respond_to`.
+- [ ] Chat/admin handlers (`talk.rs`, `admin_interact.rs`) send the speaker's `player_id`
+      to the world, which reads name/admin level from the directory, instead of cloning the
+      whole `Character` through the map per message.
+- [ ] Later / lower priority: guild handlers' `map.get_character` (rare, already spawned).
 
-## Phase 4: Shutdown (Issue 4)
+## Phase 5: Shutdown and accept path (Issue 4)
 
-- [ ] Since Phase 1c, `send_buf_await` only waits for the close packet to be *queued*;
-      wait for player writers to drain (with a deadline) before the process exits so
-      the Message_Close packet actually reaches clients.
-- [ ] The accept loops in `main.rs` still await `world.get_next_player_id()` and
-      `world.add_player()` per connection; make player-id allocation an atomic counter
-      and `add_player` fire-and-forget so a busy world can't stall accepting.
+- [ ] Player ids: `World::get_next_player_id` recurses from a fixed seed doing a linear scan
+      per step (O(N²), recursion thousands deep) inside the world actor for every accepted
+      connection. Replace with a shared O(1) `PlayerIdAllocator`; make `add_player`
+      fire-and-forget.
+- [ ] `Player::close`: `world.drop_player` becomes fire-and-forget.
+- [ ] `World::shutdown`: save + flush, enqueue the close packet to every player, close
+      them, then wait for writer tasks to drain with a 5 s deadline, so Message_Close
+      actually reaches clients. Target: < 5 s with 3,000 online.
 
-- [ ] `World::shutdown`: tell maps to snapshot → save worker flushes (awaited, with a
-      deadline), push the close packet to every writer queue without waiting for a
-      reply, then return. With Phase 1c and Phase 3 in place no actor
-      can block it. Target: < 5 s with 3,000 online.
+## Phase 6: Further headroom (only if benchmarks still need it)
 
-## Phase 5: Hot-map scaling (after the above, if benchmarks still need it)
-
-- [ ] Spatial grid per map (e.g. 16×16 buckets) for `in_client_range` lookups. Walk/attack
-      broadcasts become O(nearby) instead of O(players on map).
-- [ ] Serialize each broadcast packet once and share the `Bytes` (already mostly true;
-      verify in walk/face/emote paths).
 - [ ] Optionally split NPC AI ticking from command handling for very busy maps.
+- [ ] Optionally count any client packet as liveness for ping timeouts (protocol behaviour
+      change; only with the maintainer's agreement).
 
 ## Enforcement
 
@@ -178,11 +206,12 @@ Ownership after the refactor:
 | 0 | S | Low | Issue 5; reduces Issue 6 burst and Issue 4 hang (stopgaps) |
 | 1 | M | Medium (DB layer) | Issue 6 root cause (save stall), silent packet loss |
 | 2 | M–L | Medium (many features touched, mechanical) | Chat p99, world stalls |
-| 3 | L | Medium–High (gameplay handlers) | Remaining cross-actor stalls, disconnect storms |
-| 4 | S | Low (after 1–3) | Issue 4 properly |
-| 5 | M | Low | Headroom on crowded maps |
+| 3 | S–M | Low–Medium | Issue 6 (CPU saturation at 3,000+), walk p99 |
+| 4 | M | Medium | Remaining cross-actor stalls (warps, logins) |
+| 5 | S | Low | Issue 4 properly, accept-path stalls |
+| 6 | M | Medium | Headroom beyond 4,000 |
 
-Each phase lands on its own and is benchmarked separately with EO Verity (same 5-run protocol).
+All phases land on `perf/actor-refactor` and are benchmarked together with EO Verity at the end (same protocol as the 6ab1cf7 re-check).
 
 ## Success criteria (2,000–3,000 players, 4 CPU)
 

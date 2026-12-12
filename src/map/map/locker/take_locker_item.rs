@@ -1,8 +1,12 @@
+use std::cmp;
+
 use eolib::protocol::{
     Coords,
     map::MapTileSpec,
     net::{PacketAction, PacketFamily, ThreeItem, server::LockerGetServerPacket},
 };
+
+use crate::SETTINGS;
 
 use super::super::Map;
 
@@ -39,13 +43,22 @@ impl Map {
             return;
         }
 
-        let amount = character.get_bank_item_amount(item_id);
-        if amount == 0 {
+        let stack_amount = character.get_bank_item_amount(item_id);
+        if stack_amount == 0 {
             return;
         }
 
-        // The original takes the whole stack out of the locker (the client
-        // withdraws the full stack, not a chosen amount).
+        // The original takes the whole stack out of the locker. The previous
+        // reoserv behaviour only took what the player could hold.
+        let amount = if SETTINGS.load().bank.take_whole_stack {
+            stack_amount
+        } else {
+            let amount = cmp::min(character.can_hold(item_id, stack_amount), stack_amount);
+            if amount == 0 {
+                return;
+            }
+            amount
+        };
 
         let character = match self.characters.get_mut(&player_id) {
             Some(character) => character,

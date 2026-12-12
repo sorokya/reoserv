@@ -302,6 +302,10 @@ door_close_rate = 2
 # 0 for no limit
 max_items = 1000
 
+# Send hidden players in view packets with the invisible flag set (the original).
+# When false (previous reoserv behaviour), hidden players are left out entirely.
+send_hidden_players = false
+
 [ground_items]
 
 # Number of items a player can drop before their drop budget is refilled
@@ -383,13 +387,28 @@ talk_rate = 300
 [bank]
 
 # Maximum amount of an item a bank locker stack will hold (the original: 120)
+# 0 for no limit
 max_item_amount = 120
 
 # Maximum amount of an item that can be deposited in one request (the original refuses over 200)
+# 0 for no limit
 max_deposit_amount = 200
 
 # Absolute maximum number of different item stacks a locker can hold (the original: 60)
+# 0 for no limit
 max_size = 60
+
+# Allow gold (item 1) to be deposited in the locker (the original refuses it)
+allow_gold_deposit = false
+
+# Withdraw an item's whole stack (the original), or only the amount the player
+# can hold (previous reoserv behaviour)
+take_whole_stack = true
+
+# Also cap a newly created locker stack at max_item_amount. When false (the
+# original), only additions to an existing stack are capped; a new stack holds
+# the full deposit (up to max_deposit_amount).
+cap_new_stack = false
 
 # Amount of items you can store in a locker before any upgrades
 base_size = 25

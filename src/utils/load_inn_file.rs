@@ -33,6 +33,12 @@ impl InnDb {
                 )
             })
     }
+
+    // A character without a home inn falls back to the default inn, as the
+    // original does when home_id is 0.
+    pub fn find_inn_or_default(&self, home: &str, default_home: &str) -> Option<(&InnRecord, i32)> {
+        self.find_inn(home).or_else(|| self.find_inn(default_home))
+    }
 }
 
 pub fn load_inn_file() -> Result<InnDb, Box<dyn std::error::Error>> {
@@ -231,4 +237,37 @@ fn load_eid(reader: &EoReader) -> Result<InnDb, Box<dyn std::error::Error>> {
     }
 
     Ok(inn_db)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InnDb;
+    use eolib::protocol::r#pub::server::InnRecord;
+
+    fn inn(name: &str) -> InnRecord {
+        InnRecord {
+            name: name.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_missing_home_falls_back_to_the_default_inn() {
+        let db = InnDb {
+            inns: vec![inn("Wanderer"), inn("Aeven")],
+            alternate_spawn_levels: vec![0, 0],
+        };
+
+        assert_eq!(
+            db.find_inn_or_default("Aeven", "Wanderer")
+                .map(|(inn, _)| inn.name.as_str()),
+            Some("Aeven")
+        );
+        assert_eq!(
+            db.find_inn_or_default("", "Wanderer")
+                .map(|(inn, _)| inn.name.as_str()),
+            Some("Wanderer")
+        );
+        assert!(db.find_inn_or_default("", "missing").is_none());
+    }
 }

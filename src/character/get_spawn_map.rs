@@ -1,19 +1,18 @@
 use crate::{INN_DB, SETTINGS};
 
 use super::Character;
-use super::spawn::uses_alternate_spawn;
+use super::spawn::inn_spawn_location;
 
 impl Character {
     pub fn get_spawn_map(&self) -> i32 {
-        match INN_DB.load().find_inn(&self.home) {
+        let settings = SETTINGS.load();
+        let inn_db = INN_DB.load();
+
+        match inn_db.find_inn_or_default(&self.home, &settings.new_character.home) {
             Some((inn, alternate_spawn_level)) => {
-                if uses_alternate_spawn(self.level, alternate_spawn_level) {
-                    inn.alternate_spawn_map
-                } else {
-                    inn.spawn_map
-                }
+                inn_spawn_location(self.level, inn, alternate_spawn_level).0
             }
-            None => SETTINGS.load().rescue.map,
+            None => settings.rescue.map,
         }
     }
 }

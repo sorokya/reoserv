@@ -2,6 +2,7 @@ use eolib::protocol::net::server::NearbyInfo;
 use tokio::sync::oneshot;
 
 use crate::{
+    SETTINGS,
     character::Character,
     map::QUERY_RADIUS,
     utils::{MAX_NEARBY_CHARACTERS, in_client_range, take_nearest},
@@ -28,9 +29,12 @@ impl Map {
         let mut player_ids = Vec::new();
         self.nearby_character_ids(&target.coords, QUERY_RADIUS, &mut player_ids);
 
+        let send_hidden_players = SETTINGS.load().map.send_hidden_players;
+
         for character in player_ids.iter().filter_map(|id| self.characters.get(id)) {
             if player_id == character.player_id.unwrap()
-                || in_client_range(&target.coords, &character.coords)
+                || ((send_hidden_players || !character.hidden)
+                    && in_client_range(&target.coords, &character.coords))
             {
                 nearby_characters.push(character);
             }

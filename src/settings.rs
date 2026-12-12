@@ -701,6 +701,12 @@ pub struct Bank {
     pub max_deposit_amount: i32,
     #[serde(default = "default_bank_max_size")]
     pub max_size: i32,
+    #[serde(default = "default_bank_allow_gold_deposit")]
+    pub allow_gold_deposit: bool,
+    #[serde(default = "default_bank_take_whole_stack")]
+    pub take_whole_stack: bool,
+    #[serde(default = "default_bank_cap_new_stack")]
+    pub cap_new_stack: bool,
     #[serde(default = "default_bank_base_size")]
     pub base_size: i32,
     #[serde(default = "default_bank_size_step")]
@@ -721,6 +727,15 @@ fn default_bank_max_deposit_amount() -> i32 {
 }
 fn default_bank_max_size() -> i32 {
     60
+}
+fn default_bank_allow_gold_deposit() -> bool {
+    false
+}
+fn default_bank_take_whole_stack() -> bool {
+    true
+}
+fn default_bank_cap_new_stack() -> bool {
+    false
 }
 fn default_bank_base_size() -> i32 {
     25
@@ -744,6 +759,9 @@ impl Default for Bank {
             max_item_amount: default_bank_max_item_amount(),
             max_deposit_amount: default_bank_max_deposit_amount(),
             max_size: default_bank_max_size(),
+            allow_gold_deposit: default_bank_allow_gold_deposit(),
+            take_whole_stack: default_bank_take_whole_stack(),
+            cap_new_stack: default_bank_cap_new_stack(),
             base_size: default_bank_base_size(),
             size_step: default_bank_size_step(),
             max_upgrades: default_bank_max_upgrades(),
@@ -1102,6 +1120,8 @@ pub struct Map {
     pub door_close_rate: i32,
     #[serde(default = "default_map_max_items")]
     pub max_items: i32,
+    #[serde(default = "default_map_send_hidden_players")]
+    pub send_hidden_players: bool,
 }
 
 fn default_map_quakes() -> Vec<Quake> {
@@ -1138,6 +1158,9 @@ fn default_map_door_close_rate() -> i32 {
 fn default_map_max_items() -> i32 {
     1000
 }
+fn default_map_send_hidden_players() -> bool {
+    false
+}
 
 impl Default for Map {
     fn default() -> Self {
@@ -1145,6 +1168,7 @@ impl Default for Map {
             quakes: default_map_quakes(),
             door_close_rate: default_map_door_close_rate(),
             max_items: default_map_max_items(),
+            send_hidden_players: default_map_send_hidden_players(),
         }
     }
 }

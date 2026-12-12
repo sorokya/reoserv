@@ -4,6 +4,7 @@ use eolib::protocol::net::{
 };
 
 use crate::{
+    SETTINGS,
     character::Character,
     deep::{BossPingServerPacket, FAMILY_BOSS},
     map::QUERY_RADIUS,
@@ -29,6 +30,8 @@ impl Map {
             None => return,
         };
 
+        let send_hidden_players = SETTINGS.load().map.send_hidden_players;
+
         let mut nearby_ids = Vec::new();
         self.nearby_character_ids(&character.coords, QUERY_RADIUS, &mut nearby_ids);
 
@@ -37,7 +40,7 @@ impl Map {
             .filter_map(|index| {
                 let character = self.characters.get(index)?;
 
-                if player_ids.contains(index) {
+                if (send_hidden_players || !character.hidden) && player_ids.contains(index) {
                     Some(character)
                 } else {
                     None

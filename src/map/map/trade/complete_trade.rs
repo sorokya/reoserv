@@ -28,6 +28,18 @@ impl Map {
 
         let partner_trade_items = partner_character.trade_items.clone();
 
+        let has_all_offered_items = trade_items
+            .iter()
+            .all(|item| item.amount >= 1 && character.get_item_amount(item.id) >= item.amount)
+            && partner_trade_items.iter().all(|item| {
+                item.amount >= 1 && partner_character.get_item_amount(item.id) >= item.amount
+            });
+
+        if !has_all_offered_items {
+            self.cancel_trade(player_id, partner_id);
+            return;
+        }
+
         let character = match self.characters.get_mut(&player_id) {
             Some(character) => character,
             None => return,

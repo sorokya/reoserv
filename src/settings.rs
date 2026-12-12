@@ -693,6 +693,8 @@ pub struct Limits {
     pub max_chest: i32,
     #[serde(default = "default_limits_max_party_size")]
     pub max_party_size: i32,
+    #[serde(default = "default_limits_max_shop_transaction")]
+    pub max_shop_transaction: i32,
 }
 
 fn default_limits_max_bank_gold() -> i32 {
@@ -710,6 +712,9 @@ fn default_limits_max_chest() -> i32 {
 fn default_limits_max_party_size() -> i32 {
     9
 }
+fn default_limits_max_shop_transaction() -> i32 {
+    100
+}
 
 impl Default for Limits {
     fn default() -> Self {
@@ -719,6 +724,25 @@ impl Default for Limits {
             max_trade: default_limits_max_trade(),
             max_chest: default_limits_max_chest(),
             max_party_size: default_limits_max_party_size(),
+            max_shop_transaction: default_limits_max_shop_transaction(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Moderation {
+    #[serde(default = "default_moderation_protected_min_level")]
+    pub protected_min_level: i32,
+}
+
+fn default_moderation_protected_min_level() -> i32 {
+    5
+}
+
+impl Default for Moderation {
+    fn default() -> Self {
+        Self {
+            protected_min_level: default_moderation_protected_min_level(),
         }
     }
 }
@@ -1328,6 +1352,8 @@ pub struct Settings {
     pub smtp: Smtp,
     #[serde(default)]
     pub auto_pickup: AutoPickup,
+    #[serde(default)]
+    pub moderation: Moderation,
 }
 
 impl Settings {

@@ -4,7 +4,7 @@ use eolib::protocol::{
     r#pub::ItemType,
 };
 
-use crate::{ITEM_DB, utils::in_client_range};
+use crate::ITEM_DB;
 
 use super::super::Map;
 
@@ -26,7 +26,7 @@ impl Map {
             None => return,
         };
 
-        if !in_client_range(&character.coords, &coords) {
+        if !is_adjacent(&character.coords, &coords) {
             return;
         }
 
@@ -66,5 +66,42 @@ impl Map {
                     .collect(),
             },
         );
+    }
+}
+
+/// True when the two spots are the same or side by side.
+///
+/// Port of the original `Packets::Coords_IsAdjacent`.
+fn is_adjacent(from: &Coords, to: &Coords) -> bool {
+    (from.x - to.x).abs() + (from.y - to.y).abs() <= 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_adjacent;
+    use eolib::protocol::Coords;
+
+    fn coords(x: i32, y: i32) -> Coords {
+        Coords { x, y }
+    }
+
+    #[test]
+    fn is_adjacent_accepts_the_same_tile() {
+        assert!(is_adjacent(&coords(5, 5), &coords(5, 5)));
+    }
+
+    #[test]
+    fn is_adjacent_accepts_orthogonal_neighbours() {
+        assert!(is_adjacent(&coords(5, 5), &coords(6, 5)));
+        assert!(is_adjacent(&coords(5, 5), &coords(4, 5)));
+        assert!(is_adjacent(&coords(5, 5), &coords(5, 6)));
+        assert!(is_adjacent(&coords(5, 5), &coords(5, 4)));
+    }
+
+    #[test]
+    fn is_adjacent_rejects_diagonals_and_further_tiles() {
+        assert!(!is_adjacent(&coords(5, 5), &coords(6, 6)));
+        assert!(!is_adjacent(&coords(5, 5), &coords(7, 5)));
+        assert!(!is_adjacent(&coords(5, 5), &coords(5, 7)));
     }
 }

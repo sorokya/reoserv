@@ -12,5 +12,6 @@ mod send_admin_interact_lines;
 mod send_admin_message;
 mod set_character_property;
 mod show_captcha;
+mod target_protection;
 mod toggle_global;
 mod unfreeze_player;

@@ -328,6 +328,16 @@ max_chest = 10_000_000
 # Maximum amount of players to one group
 max_party_size = 9
 
+# Maximum amount of items a player can buy or sell in a single shop transaction
+# 0 for unlimited
+max_shop_transaction = 100
+
+[moderation]
+
+# Minimum level a player must be to be targeted by admin commands
+# 0 to disable admin target protection
+protected_min_level = 5
+
 [board]
 
 # Maximum number of posts a board will hold before deleting old posts

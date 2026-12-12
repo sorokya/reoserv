@@ -18,7 +18,7 @@ use eolib::{
 };
 use futures::{SinkExt, StreamExt};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{
         TcpStream,
         tcp::{OwnedReadHalf, OwnedWriteHalf},
@@ -36,6 +36,14 @@ pub const READER_CHANNEL_CAPACITY: usize = 64;
 pub const WRITER_CHANNEL_CAPACITY: usize = 1024;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Soft cap on how many bytes the writer will batch into a single `write_all`.
+///
+/// Packets are drained from the channel with `try_recv` until this many bytes are
+/// buffered (or the queue is empty), which cuts syscalls when a burst of packets is
+/// already waiting to be written. A single packet may push the batch slightly over
+/// the cap, which is fine.
+const MAX_BATCH_BYTES: usize = 64 * 1024;
 
 #[allow(clippy::large_enum_variant)]
 pub enum Socket {
@@ -83,7 +91,13 @@ pub enum IncomingFrame {
 }
 
 pub enum Outgoing {
-    Frame(Bytes),
+    /// An unframed packet body. Framing and encryption happen in the writer task,
+    /// so producers only pay for a cheap, reference-counted `Bytes` clone.
+    Packet {
+        action: PacketAction,
+        family: PacketFamily,
+        data: Bytes,
+    },
     Close,
 }
 
@@ -104,7 +118,13 @@ impl PlayerConnection {
         let (reader_tx, packets) = mpsc::channel(READER_CHANNEL_CAPACITY);
         let (writer, writer_rx) = mpsc::channel(WRITER_CHANNEL_CAPACITY);
 
-        let writer_task = tokio::spawn(run_writer(writer_half, writer_rx));
+        let server_enryption_multiple = Arc::new(AtomicU8::new(0));
+
+        let writer_task = tokio::spawn(run_writer(
+            writer_half,
+            writer_rx,
+            server_enryption_multiple.clone(),
+        ));
         let reader_task = tokio::spawn(run_reader(reader_half, reader_tx));
 
         Self {
@@ -112,7 +132,7 @@ impl PlayerConnection {
             reader_task,
             writer,
             writer_task,
-            server_enryption_multiple: Arc::new(AtomicU8::new(0)),
+            server_enryption_multiple,
             is_websocket,
         }
     }
@@ -172,12 +192,13 @@ impl PacketBus {
         family: PacketFamily,
         data: Bytes,
     ) -> anyhow::Result<()> {
-        let server_enryption_multiple = self.server_enryption_multiple.load(Ordering::Relaxed);
-        let Some(buf) = frame_packet(action, family, data, server_enryption_multiple) else {
-            return Ok(());
-        };
-
-        match self.writer.try_send(Outgoing::Frame(buf)) {
+        // Framing and encryption are deferred to the writer task so the actor only
+        // enqueues the cheap, reference-counted payload.
+        match self.writer.try_send(Outgoing::Packet {
+            action,
+            family,
+            data,
+        }) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => {
                 self.overflowed = true;
@@ -238,40 +259,63 @@ impl PacketBus {
     }
 }
 
+/// Appends a framed (and, when applicable, encrypted) packet to `buf`.
+///
+/// This is the allocation-free core shared by [`frame_packet`] and the writer task:
+/// the writer keeps one `BytesMut` and reuses it across packets. Returns `false` if
+/// the packet could not be encoded (in which case `buf` is left untouched).
+fn append_frame(
+    buf: &mut BytesMut,
+    action: PacketAction,
+    family: PacketFamily,
+    data: &[u8],
+    server_enryption_multiple: u8,
+) -> bool {
+    let packet_size = 2 + data.len();
+    let length_bytes = match encode_number(packet_size as i32) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            tracing::error!("Packet send aborted! Error encoding packet size: {}", e);
+            return false;
+        }
+    };
+
+    let start = buf.len();
+    buf.put_slice(length_bytes[0..2].as_ref());
+    buf.put_u8(u8::from(action));
+    buf.put_u8(u8::from(family));
+    buf.put_slice(data);
+
+    // The length header was already written; only the body (action + family +
+    // payload) is encrypted. eolib's `encrypt_packet` calls `valid_for_encryption`
+    // first, which skips any body whose first two bytes are `[0xff, 0xff]`. Init
+    // packets are `PacketAction::Init` (255) + `PacketFamily::Init` (255), so they
+    // are never encrypted, matching the protocol.
+    if server_enryption_multiple != 0 {
+        encrypt_packet(&mut buf[start + 2..], server_enryption_multiple);
+    }
+
+    tracing::trace!("Send: {:?}", &buf[start..]);
+
+    true
+}
+
 /// Frames and encrypts a packet body, returning the bytes that should be written.
 ///
-/// Framing happens before enqueueing so ordering matches the encryption multiple
-/// that was active at the time the packet was produced, including during the init
-/// handshake.
+/// This is a pure function of its arguments. The writer task uses [`append_frame`]
+/// directly with a reusable buffer, but this helper is convenient for tests and
+/// callers that want a standalone frame.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn frame_packet(
     action: PacketAction,
     family: PacketFamily,
     data: Bytes,
     server_enryption_multiple: u8,
 ) -> Option<Bytes> {
-    let packet_size = 2 + data.len();
-    let length_bytes = match encode_number(packet_size as i32) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            tracing::error!("Packet send aborted! Error encoding packet size: {}", e);
-            return None;
-        }
-    };
-
-    let mut buf = BytesMut::with_capacity(2 + packet_size);
-    buf.put_slice(length_bytes[0..2].as_ref());
-    buf.put_u8(u8::from(action));
-    buf.put_u8(u8::from(family));
-    buf.put(data);
-
-    tracing::trace!("Send: {:?}", &buf[..]);
-
-    let mut data_buf = buf.split_off(2);
-    if server_enryption_multiple != 0 {
-        encrypt_packet(&mut data_buf, server_enryption_multiple);
+    let mut buf = BytesMut::with_capacity(2 + 2 + data.len());
+    if !append_frame(&mut buf, action, family, &data, server_enryption_multiple) {
+        return None;
     }
-    buf.unsplit(data_buf);
-
     Some(buf.freeze())
 }
 
@@ -304,47 +348,157 @@ pub async fn run_reader(mut reader: ReaderHalf, tx: mpsc::Sender<IncomingFrame>)
     }
 }
 
-pub async fn run_writer(mut writer: WriterHalf, mut rx: mpsc::Receiver<Outgoing>) {
+/// Collects the next batch of packets into `buf`, framing and encrypting each one
+/// with the encryption multiple that is current at write time.
+///
+/// `max_packets` caps how many packets are appended. TCP passes a large value to
+/// coalesce up to [`MAX_BATCH_BYTES`] into one `write_all`; WebSocket passes `1`
+/// because each websocket `Message::Binary` must contain exactly one EO packet.
+///
+/// Returns `Some(close_after)` once at least one packet has been appended (or the
+/// writer was asked to close), or `None` when the channel is closed and the writer
+/// should exit. `close_after` tells the caller to stop after flushing `buf`
+/// because an `Outgoing::Close` was reached after the packets preceding it.
+///
+/// The encryption multiple is read from the shared atomic here rather than when a
+/// packet was enqueued, which is safe: the server sends nothing before the init
+/// reply, the multiple is stored *before* the init reply is enqueued (see
+/// `handlers/init.rs`), and eolib's `encrypt_packet` never encrypts init packets
+/// (`PacketAction::Init` + `PacketFamily::Init` are both `0xFF`, and
+/// `valid_for_encryption` skips `[0xff, 0xff]`).
+async fn next_batch(
+    rx: &mut mpsc::Receiver<Outgoing>,
+    buf: &mut BytesMut,
+    server_enryption_multiple: &AtomicU8,
+    max_packets: usize,
+) -> Option<bool> {
+    buf.clear();
+
+    // Block until there is at least one packet (or close) to write.
     loop {
-        let Some(outgoing) = rx.recv().await else {
-            break;
-        };
+        match rx.recv().await? {
+            Outgoing::Packet {
+                action,
+                family,
+                data,
+            } => {
+                let multiple = server_enryption_multiple.load(Ordering::Relaxed);
+                if append_frame(buf, action, family, &data, multiple) {
+                    break;
+                }
+                // Encoding failed; skip this packet and wait for the next one.
+            }
+            Outgoing::Close => return Some(true),
+        }
+    }
 
-        let buf = match outgoing {
-            Outgoing::Frame(buf) => buf,
-            // FIFO: everything enqueued before Close has already been written, so
-            // shutting down here flushes the final packets (e.g. Message_Close).
-            Outgoing::Close => break,
-        };
-
-        let result = match &mut writer {
-            WriterHalf::Standard(writer) => {
-                match tokio::time::timeout(WRITE_TIMEOUT, writer.write_all(&buf)).await {
-                    Ok(result) => result,
-                    Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "write timed out")),
+    // Opportunistically batch packets that are already queued to cut syscalls.
+    // Never do this for WebSocket (`max_packets == 1`): one message == one packet.
+    let mut packets = 1;
+    let mut close_after = false;
+    while packets < max_packets && buf.len() < MAX_BATCH_BYTES {
+        match rx.try_recv() {
+            Ok(Outgoing::Packet {
+                action,
+                family,
+                data,
+            }) => {
+                let multiple = server_enryption_multiple.load(Ordering::Relaxed);
+                if append_frame(buf, action, family, &data, multiple) {
+                    packets += 1;
                 }
             }
-            WriterHalf::Web(writer) => {
-                match tokio::time::timeout(WRITE_TIMEOUT, writer.send(Message::Binary(buf))).await {
-                    Ok(result) => result.map_err(io::Error::other),
-                    Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "write timed out")),
+            Ok(Outgoing::Close) => {
+                close_after = true;
+                break;
+            }
+            Err(mpsc::error::TryRecvError::Empty) => break,
+            Err(mpsc::error::TryRecvError::Disconnected) => break,
+        }
+    }
+
+    Some(close_after)
+}
+
+/// Drives the writer for any `AsyncWrite` sink (TCP in production, `duplex` in
+/// tests), reusing a single buffer across batches.
+async fn write_packets<W>(
+    writer: &mut W,
+    mut rx: mpsc::Receiver<Outgoing>,
+    server_enryption_multiple: Arc<AtomicU8>,
+) -> io::Result<()>
+where
+    W: AsyncWrite + Unpin,
+{
+    let mut buf = BytesMut::new();
+
+    while let Some(close_after) =
+        next_batch(&mut rx, &mut buf, &server_enryption_multiple, usize::MAX).await
+    {
+        if !buf.is_empty() {
+            match tokio::time::timeout(WRITE_TIMEOUT, writer.write_all(&buf)).await {
+                Ok(result) => result?,
+                Err(_) => {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "write timed out"));
                 }
             }
-        };
+        }
 
-        if let Err(e) = result {
-            tracing::debug!("Failed to write packet: {}", e);
+        if close_after {
             break;
         }
     }
 
-    // Drain is complete (or writing failed) - shut down the write half so the peer
-    // sees a clean close after any final packets such as Message_Close.
+    Ok(())
+}
+
+pub async fn run_writer(
+    mut writer: WriterHalf,
+    rx: mpsc::Receiver<Outgoing>,
+    server_enryption_multiple: Arc<AtomicU8>,
+) {
     match &mut writer {
         WriterHalf::Standard(writer) => {
+            if let Err(e) = write_packets(writer, rx, server_enryption_multiple).await {
+                tracing::debug!("Failed to write packet: {}", e);
+            }
+
+            // Drain is complete (or writing failed) - shut down the write half so
+            // the peer sees a clean close after any final packets such as Message_Close.
             let _ = writer.shutdown().await;
         }
         WriterHalf::Web(writer) => {
+            let mut buf = BytesMut::new();
+            let mut rx = rx;
+
+            while let Some(close_after) =
+                next_batch(&mut rx, &mut buf, &server_enryption_multiple, 1).await
+            {
+                if !buf.is_empty() {
+                    // `Message::Binary` needs an owned `Bytes`; freeze the reusable
+                    // buffer (zero-copy) and let the next batch reallocate.
+                    let payload = buf.split().freeze();
+                    let result = match tokio::time::timeout(
+                        WRITE_TIMEOUT,
+                        writer.send(Message::Binary(payload)),
+                    )
+                    .await
+                    {
+                        Ok(result) => result.map_err(io::Error::other),
+                        Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "write timed out")),
+                    };
+
+                    if let Err(e) = result {
+                        tracing::debug!("Failed to write packet: {}", e);
+                        break;
+                    }
+                }
+
+                if close_after {
+                    break;
+                }
+            }
+
             let _ = writer.close().await;
         }
     }
@@ -419,6 +573,23 @@ mod tests {
 
     fn read_length(frame: &Bytes) -> usize {
         decode_number(&frame[..2]) as usize
+    }
+
+    fn assert_body_eq(
+        body: &[u8],
+        action: PacketAction,
+        family: PacketFamily,
+        data: &[u8],
+        multiple: u8,
+    ) {
+        let mut decrypted = body.to_vec();
+        if multiple != 0 {
+            decrypt_packet(&mut decrypted, multiple);
+        }
+
+        assert_eq!(decrypted[0], u8::from(action));
+        assert_eq!(decrypted[1], u8::from(family));
+        assert_eq!(&decrypted[2..], data);
     }
 
     #[tokio::test]
@@ -519,5 +690,151 @@ mod tests {
         assert_eq!(frame[2], u8::from(PacketAction::Ping));
         assert_eq!(frame[3], u8::from(PacketFamily::Connection));
         assert_eq!(&frame[4..], data.as_ref());
+    }
+
+    #[tokio::test]
+    async fn writer_uses_multiple_current_at_write_time() {
+        let (mut client, server) = tokio::io::duplex(4096);
+        let (tx, rx) = mpsc::channel(16);
+        let multiple = Arc::new(AtomicU8::new(6));
+
+        let first = Bytes::from_static(b"\x01\x02\x03\x04");
+        tx.send(Outgoing::Packet {
+            action: PacketAction::Ping,
+            family: PacketFamily::Connection,
+            data: first.clone(),
+        })
+        .await
+        .unwrap();
+
+        // The packet was enqueued while the multiple was 6, but the writer has not
+        // started yet. Changing it now must cause the output to be encrypted with 9:
+        // the writer reads the multiple at write time, not enqueue time.
+        multiple.store(9, Ordering::Relaxed);
+
+        let writer_multiple = multiple.clone();
+        let writer_task = tokio::spawn(async move {
+            let mut server = server;
+            write_packets(&mut server, rx, writer_multiple).await
+        });
+
+        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        assert_body_eq(
+            &body,
+            PacketAction::Ping,
+            PacketFamily::Connection,
+            &first,
+            9,
+        );
+
+        // A later change is picked up for subsequent packets too.
+        let second = Bytes::from_static(b"\x05\x06");
+        multiple.store(12, Ordering::Relaxed);
+        tx.send(Outgoing::Packet {
+            action: PacketAction::Player,
+            family: PacketFamily::Walk,
+            data: second.clone(),
+        })
+        .await
+        .unwrap();
+
+        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        assert_body_eq(&body, PacketAction::Player, PacketFamily::Walk, &second, 12);
+
+        drop(tx);
+        writer_task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn writer_batches_queued_packets_into_one_write() {
+        let (mut client, server) = tokio::io::duplex(4096);
+        let (tx, rx) = mpsc::channel(16);
+        let multiple = Arc::new(AtomicU8::new(0));
+
+        let first = Bytes::from_static(b"\x01\x02");
+        let second = Bytes::from_static(b"\x03\x04\x05");
+        tx.send(Outgoing::Packet {
+            action: PacketAction::Init,
+            family: PacketFamily::Init,
+            data: first.clone(),
+        })
+        .await
+        .unwrap();
+        tx.send(Outgoing::Packet {
+            action: PacketAction::Ping,
+            family: PacketFamily::Connection,
+            data: second.clone(),
+        })
+        .await
+        .unwrap();
+        drop(tx);
+
+        let writer_task = tokio::spawn(async move {
+            let mut server = server;
+            write_packets(&mut server, rx, multiple).await
+        });
+
+        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        assert_body_eq(&body, PacketAction::Init, PacketFamily::Init, &first, 0);
+
+        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        assert_body_eq(
+            &body,
+            PacketAction::Ping,
+            PacketFamily::Connection,
+            &second,
+            0,
+        );
+
+        assert!(read_tcp_frame(&mut client).await.unwrap().is_none());
+
+        writer_task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn single_packet_mode_yields_one_frame_per_call() {
+        let (tx, mut rx) = mpsc::channel(16);
+        let multiple = AtomicU8::new(0);
+
+        let packets = [
+            (
+                PacketAction::Ping,
+                PacketFamily::Connection,
+                Bytes::from_static(b"\x01\x02"),
+            ),
+            (
+                PacketAction::Player,
+                PacketFamily::Walk,
+                Bytes::from_static(b"\x03"),
+            ),
+            (
+                PacketAction::Ping,
+                PacketFamily::Connection,
+                Bytes::from_static(b"\x04\x05\x06"),
+            ),
+        ];
+
+        for (action, family, data) in &packets {
+            tx.send(Outgoing::Packet {
+                action: *action,
+                family: *family,
+                data: data.clone(),
+            })
+            .await
+            .unwrap();
+        }
+        drop(tx);
+
+        let mut buf = BytesMut::new();
+        for (action, family, data) in packets {
+            let close_after = next_batch(&mut rx, &mut buf, &multiple, 1).await.unwrap();
+            assert!(!close_after);
+
+            // Exactly one frame per call, even though more packets are queued.
+            let expected = frame_packet(action, family, data, 0).unwrap();
+            assert_eq!(&buf[..], &expected[..]);
+        }
+
+        assert!(next_batch(&mut rx, &mut buf, &multiple, 1).await.is_none());
     }
 }

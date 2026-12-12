@@ -1,6 +1,6 @@
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    atomic::{AtomicBool, Ordering},
 };
 
 use bytes::Bytes;
@@ -28,7 +28,7 @@ use crate::{
 
 use super::{
     Command, PartyRequest, Socket,
-    packet_bus::{IncomingFrame, Outgoing, PlayerConnection, frame_packet},
+    packet_bus::{IncomingFrame, Outgoing, PlayerConnection},
     player::Player,
 };
 
@@ -36,7 +36,6 @@ use super::{
 pub struct PlayerHandle {
     tx: mpsc::UnboundedSender<Command>,
     writer: mpsc::Sender<Outgoing>,
-    server_enryption_multiple: Arc<AtomicU8>,
     slow_consumer: Arc<AtomicBool>,
 }
 
@@ -48,7 +47,6 @@ impl PlayerHandle {
         Self {
             tx,
             writer,
-            server_enryption_multiple: Arc::new(AtomicU8::new(0)),
             slow_consumer: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -64,7 +62,6 @@ impl PlayerHandle {
     ) -> Self {
         let connection = PlayerConnection::new(socket);
         let writer = connection.writer.clone();
-        let server_enryption_multiple = connection.server_enryption_multiple.clone();
 
         let (tx, rx) = mpsc::unbounded_channel();
         let player = Player::new(id, connection, ip, connected_at, rx, world, db, saver);
@@ -73,7 +70,6 @@ impl PlayerHandle {
         Self {
             tx,
             writer,
-            server_enryption_multiple,
             slow_consumer: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -199,12 +195,13 @@ impl PlayerHandle {
     }
 
     pub fn send_buf(&self, action: PacketAction, family: PacketFamily, buf: Bytes) {
-        let server_enryption_multiple = self.server_enryption_multiple.load(Ordering::Relaxed);
-        let Some(frame) = frame_packet(action, family, buf, server_enryption_multiple) else {
-            return;
-        };
-
-        match self.writer.try_send(Outgoing::Frame(frame)) {
+        // Framing and encryption happen in the writer task; just enqueue the
+        // shared payload so broadcasting stays cheap in the sender's context.
+        match self.writer.try_send(Outgoing::Packet {
+            action,
+            family,
+            data: buf,
+        }) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(_)) => self.close_slow_consumer(),
             Err(mpsc::error::TrySendError::Closed(_)) => {}
@@ -217,14 +214,13 @@ impl PlayerHandle {
         family: PacketFamily,
         buf: Bytes,
     ) -> Result<(), String> {
-        let server_enryption_multiple = self.server_enryption_multiple.load(Ordering::Relaxed);
-        let Some(frame) = frame_packet(action, family, buf, server_enryption_multiple) else {
-            return Ok(());
-        };
-
         match timeout(
             LONG_REQUEST_TIMEOUT,
-            self.writer.send(Outgoing::Frame(frame)),
+            self.writer.send(Outgoing::Packet {
+                action,
+                family,
+                data: buf,
+            }),
         )
         .await
         {

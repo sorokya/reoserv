@@ -33,6 +33,7 @@ mod get_spawn_coords;
 mod get_spawn_map;
 mod get_stats;
 mod load;
+mod spawn;
 pub use equipment_slot::EquipmentSlot;
 mod remove_item;
 mod reset;

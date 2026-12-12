@@ -9,12 +9,13 @@ use eolib::protocol::{
 };
 use eolib::rng::Rng;
 use eoplus::Arg;
-use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
 use std::{cmp, time::Instant};
 
 use crate::{
-    EXP_TABLE, FORMULAS, QUEST_DB, SETTINGS, db::DbHandle, player::PlayerHandle,
-    utils::rand_unit_float,
+    EXP_TABLE, FORMULAS, QUEST_DB, SETTINGS,
+    db::DbHandle,
+    formulas::{CombatKind, DamageInput, calculate_damage},
+    player::PlayerHandle,
 };
 
 mod add_bank_item;
@@ -173,46 +174,27 @@ impl Character {
         amount
     }
 
-    pub fn damage(&mut self, rng: &mut Rng, amount: i32, accuracy: i32, critical: bool) -> i32 {
-        let formulas = FORMULAS.load();
-        let context: HashMapContext<DefaultNumericTypes> = match context_map! {
-            "critical" => critical,
-            "damage" => float amount,
-            "target_armor" => float self.armor,
-            "target_sitting" => false,
-            "accuracy" => float accuracy,
-            "target_evade" => float self.evasion,
-        } {
-            Ok(context) => context,
-            Err(e) => {
-                tracing::error!("Failed to generate formula context: {}", e);
-                return 0;
-            }
+    pub fn damage(
+        &mut self,
+        rng: &mut Rng,
+        min_damage: i32,
+        max_damage: i32,
+        accuracy: i32,
+        critical: bool,
+        kind: CombatKind,
+    ) -> i32 {
+        let input = DamageInput {
+            min_damage,
+            max_damage,
+            accuracy,
+            target_evade: self.evasion,
+            target_armor: self.armor,
+            target_sitting: false,
         };
 
-        let hit_rate = match eval_float_with_context(&formulas.hit_rate, &context) {
-            Ok(hit_rate) => hit_rate,
-            Err(e) => {
-                tracing::error!("Failed to calculate hit rate: {}", e);
-                0.0
-            }
-        };
+        let damage = calculate_damage(&FORMULAS.load(), kind, &input, rng, critical);
 
-        let rand = rand_unit_float(rng);
-
-        let damage = if hit_rate < rand {
-            0
-        } else {
-            match eval_float_with_context(&formulas.damage, &context) {
-                Ok(amount) => amount.floor() as i32,
-                Err(e) => {
-                    tracing::error!("Failed to calculate damage: {}", e);
-                    0
-                }
-            }
-        };
-
-        self.hp -= cmp::min(damage, self.hp) as i32;
+        self.hp -= cmp::min(damage, self.hp);
 
         damage
     }

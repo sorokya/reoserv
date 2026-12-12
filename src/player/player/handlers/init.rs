@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use eolib::{
     data::{EoReader, EoSerialize},
     encrypt::{generate_swap_multiple, server_verification_hash},
@@ -155,7 +157,10 @@ impl Player {
         let challenge_response = server_verification_hash(request.challenge);
 
         self.bus.client_enryption_multiple = generate_swap_multiple();
-        self.bus.server_enryption_multiple = generate_swap_multiple();
+        let server_enryption_multiple = generate_swap_multiple();
+        self.bus
+            .server_enryption_multiple
+            .store(server_enryption_multiple, Ordering::Relaxed);
         self.state = ClientState::Initialized;
 
         let _ = self
@@ -169,7 +174,7 @@ impl Player {
                         InitInitServerPacketReplyCodeDataOk {
                             seq1: sequence_bytes[0] as u8,
                             seq2: sequence_bytes[1] as u8,
-                            server_encryption_multiple: self.bus.server_enryption_multiple,
+                            server_encryption_multiple: server_enryption_multiple,
                             client_encryption_multiple: self.bus.client_enryption_multiple,
                             challenge_response,
                             player_id: self.id,

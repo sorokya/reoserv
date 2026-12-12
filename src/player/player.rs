@@ -1,10 +1,10 @@
-use std::{cell::RefCell, collections::VecDeque};
-
-use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PacketAction, PacketFamily, Version, server::GuildReplyServerPacket};
 use eolib::rng::Rng;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::{
+    sync::mpsc::{self, UnboundedReceiver},
+    task::JoinHandle,
+};
 
 use crate::{
     character::Character, errors::InvalidStateError, map::MapHandle, utils::new_seeded_rng,
@@ -12,14 +12,18 @@ use crate::{
 };
 
 use super::{
-    Captcha, ClientState, Command, PartyRequest, Socket, WarpSession, packet_bus::PacketBus,
+    Captcha, ClientState, Command, PartyRequest, WarpSession,
+    packet_bus::{IncomingFrame, Outgoing, PacketBus, PlayerConnection},
 };
 
 pub struct Player {
     pub id: i32,
     pub span: tracing::Span,
     pub rx: UnboundedReceiver<Command>,
-    pub queue: RefCell<VecDeque<Bytes>>,
+    pub packets: mpsc::Receiver<IncomingFrame>,
+    pub reader_task: JoinHandle<()>,
+    pub writer: mpsc::Sender<Outgoing>,
+    pub writer_task: JoinHandle<()>,
     pub bus: PacketBus,
     pub world: WorldHandle,
     pub map: Option<MapHandle>,
@@ -82,13 +86,22 @@ mod update_chest_content;
 impl Player {
     pub fn new(
         id: i32,
-        socket: Socket,
+        connection: PlayerConnection,
         ip: String,
         connected_at: DateTime<Utc>,
         rx: UnboundedReceiver<Command>,
         world: WorldHandle,
         db: crate::db::DbHandle,
     ) -> Self {
+        let PlayerConnection {
+            packets,
+            reader_task,
+            writer,
+            writer_task,
+            server_enryption_multiple,
+            is_websocket,
+        } = connection;
+
         let span = tracing::info_span!(
             "player_session",
             player_id = id,
@@ -100,12 +113,15 @@ impl Player {
         Self {
             id,
             span,
-            bus: PacketBus::new(socket),
+            packets,
+            reader_task,
+            writer: writer.clone(),
+            writer_task,
+            bus: PacketBus::new(writer, server_enryption_multiple, is_websocket),
             connected_at,
             rx,
             world,
             db,
-            queue: RefCell::new(VecDeque::new()),
             map: None,
             closed: false,
             account_id: 0,
@@ -212,13 +228,6 @@ impl Player {
                     .await;
             }
             Command::SendServerMessage(message) => self.send_server_message(&message).await,
-            Command::Send(action, family, data) => {
-                let _ = self.bus.send_buf(action, family, data).await;
-            }
-            Command::SendAwait(action, family, data, respond_to) => {
-                let _ = self.bus.send_buf(action, family, data).await;
-                let _ = respond_to.send(());
-            }
             Command::SetBoardId(board_id) => {
                 self.board_id = Some(board_id);
             }

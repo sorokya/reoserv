@@ -2,8 +2,6 @@ use super::Player;
 
 impl Player {
     pub async fn close(&mut self, reason: String) {
-        self.queue.borrow_mut().clear();
-
         if let Some(map) = self.map.as_ref() {
             match map.leave(self.id, None, self.interact_player_id).await {
                 Ok(character) => {

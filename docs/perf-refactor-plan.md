@@ -1,6 +1,6 @@
 # Performance & actor-decoupling refactor plan
 
-Status: phases 0–2 done on `perf/actor-refactor` · Context: EO Verity re-check of master 6ab1cf7
+Status: phases 0–3 done on `perf/actor-refactor` · Context: EO Verity re-check of master 6ab1cf7
 (the branch base): issues 1–3 fixed upstream; open are 4 (shutdown hang), 5 (nearby-list
 overflow) and 6 (ping-timeout stall from 3,000 to 4,000 players, chat p99 8.2 s at 2,000).
 
@@ -147,15 +147,17 @@ Ownership after the refactor:
       per-layer filter that admits only spans up to `DEBUG` whose target starts with
       `reoserv`; tokio's spans/events and `trace!`/`debug!` callsites are therefore never
       dispatched to it, and `trace!` stays statically disabled at `RUST_LOG=info`.
-- [ ] Move framing + encryption from the sender into each connection's writer task. Since
+- [x] Move framing + encryption from the sender into each connection's writer task. Since
       Phase 1c a broadcast on a crowded map makes the *map actor* copy and encrypt the packet
       once per recipient, serially; on master that ran in each recipient's player actor.
       Safe because nothing is sent before the init reply and eolib never encrypts init
       packets, so the writer can read the current encryption multiple at write time.
-- [ ] Spatial grid per map for range queries (walk/attack/emote broadcasts, nearby info):
+- [x] Spatial grid per map for range queries (walk/attack/emote broadcasts, nearby info):
       O(nearby) instead of O(characters on map). The benchmark packs walkers around each
       map's centre, which is the worst case for the current full scans.
-- [ ] Serialize each broadcast packet once and share the `Bytes` (verify walk/face/emote).
+- [x] Serialize each broadcast packet once and share the `Bytes`: senders now enqueue the
+      shared payload; TCP writers also coalesce queued packets into one write (≤ 64 KiB).
+      WebSocket keeps one packet per message.
 
 ## Phase 4: Remaining actor waits
 

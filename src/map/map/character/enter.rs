@@ -21,24 +21,22 @@ impl Map {
         warp_animation: Option<WarpEffect>,
         respond_to: oneshot::Sender<()>,
     ) {
-        if !new_character.hidden {
-            let mut character_map_info = new_character.to_map_info();
-            character_map_info.warp_effect = warp_animation;
+        let mut character_map_info = new_character.to_map_info();
+        character_map_info.warp_effect = warp_animation;
 
-            let packet = PlayersAgreeServerPacket {
-                nearby: NearbyInfo {
-                    characters: vec![character_map_info],
-                    ..Default::default()
-                },
-            };
+        let packet = PlayersAgreeServerPacket {
+            nearby: NearbyInfo {
+                characters: vec![character_map_info],
+                ..Default::default()
+            },
+        };
 
-            self.send_packet_near(
-                &new_character.coords,
-                PacketAction::Agree,
-                PacketFamily::Players,
-                packet,
-            );
-        }
+        self.send_packet_near(
+            &new_character.coords,
+            PacketAction::Agree,
+            PacketFamily::Players,
+            packet,
+        );
 
         let mut character = *new_character;
 

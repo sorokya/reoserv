@@ -1015,7 +1015,7 @@ fn default_map_quakes() -> Vec<Quake> {
     ]
 }
 fn default_map_door_close_rate() -> i32 {
-    3
+    2
 }
 fn default_map_max_items() -> i32 {
     1000

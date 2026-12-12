@@ -1,20 +1,32 @@
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PacketAction, PacketFamily, Version, server::GuildReplyServerPacket};
 use eolib::rng::Rng;
+use std::time::Instant;
 use tokio::{
     sync::mpsc::{self, UnboundedReceiver},
     task::JoinHandle,
 };
 
 use crate::{
-    character::Character, character_saver::CharacterSaverHandle, errors::InvalidStateError,
-    map::MapHandle, utils::new_seeded_rng, world::WorldHandle,
+    SETTINGS, character::Character, character_saver::CharacterSaverHandle,
+    errors::InvalidStateError, map::MapHandle, utils::new_seeded_rng, world::WorldHandle,
 };
 
 use super::{
     Captcha, ClientState, Command, PartyRequest, WarpSession,
     packet_bus::{IncomingFrame, Outgoing, PacketBus, PlayerConnection},
 };
+
+/// Per-player chat token buckets, refilled lazily after the configured window.
+///
+/// The counters live in the player actor so spending a token never needs a
+/// round-trip to the map or world actor.
+#[derive(Debug)]
+pub struct ChatBudget {
+    pub(crate) local_tokens: i32,
+    pub(crate) global_tokens: i32,
+    pub(crate) window_start: Instant,
+}
 
 pub struct Player {
     pub id: i32,
@@ -57,6 +69,7 @@ pub struct Player {
     timestamp: i32,
     spell_id: Option<i32>,
     rng: Rng,
+    chat_budget: ChatBudget,
 }
 
 mod account;
@@ -114,6 +127,15 @@ impl Player {
             character_name = tracing::field::Empty,
             admin_level = tracing::field::Empty,
         );
+        let chat_budget = {
+            let settings = SETTINGS.load();
+            ChatBudget {
+                local_tokens: settings.chat.local_budget,
+                global_tokens: settings.chat.global_budget,
+                window_start: Instant::now(),
+            }
+        };
+
         Self {
             id,
             span,
@@ -155,6 +177,7 @@ impl Player {
             timestamp: 0,
             spell_id: None,
             rng: new_seeded_rng(),
+            chat_budget,
         }
     }
 

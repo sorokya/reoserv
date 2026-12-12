@@ -486,3 +486,23 @@ enabled = false
 
 # How often in ticks players will pickup nearby items
 rate = 8
+
+[chat]
+
+# Number of local chat messages a player can send per budget window
+# 0 disables the local chat budget
+local_budget = 30
+
+# Number of global chat messages a player can send per budget window
+# 0 disables the global chat budget
+global_budget = 3
+
+# Number of seconds before both chat budgets are refilled
+budget_window = 60
+
+# Maximum length of a chat message in characters
+# 0 disables the length cap
+max_length = 128
+
+# Only allow ASCII characters in global chat
+global_ascii_only = true

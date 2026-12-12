@@ -28,6 +28,10 @@ impl World {
     }
 
     pub fn broadcast_announcement(&self, name: &str, message: &str) {
+        if self.global_locked {
+            return;
+        }
+
         let packet = TalkAnnounceServerPacket {
             player_name: name.to_string(),
             message: message.to_string(),

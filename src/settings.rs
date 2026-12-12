@@ -748,6 +748,48 @@ impl Default for Moderation {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Chat {
+    #[serde(default = "default_chat_local_budget")]
+    pub local_budget: i32,
+    #[serde(default = "default_chat_global_budget")]
+    pub global_budget: i32,
+    #[serde(default = "default_chat_budget_window")]
+    pub budget_window: i32,
+    #[serde(default = "default_chat_max_length")]
+    pub max_length: usize,
+    #[serde(default = "default_chat_global_ascii_only")]
+    pub global_ascii_only: bool,
+}
+
+fn default_chat_local_budget() -> i32 {
+    30
+}
+fn default_chat_global_budget() -> i32 {
+    3
+}
+fn default_chat_budget_window() -> i32 {
+    60
+}
+fn default_chat_max_length() -> usize {
+    128
+}
+fn default_chat_global_ascii_only() -> bool {
+    true
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Self {
+            local_budget: default_chat_local_budget(),
+            global_budget: default_chat_global_budget(),
+            budget_window: default_chat_budget_window(),
+            max_length: default_chat_max_length(),
+            global_ascii_only: default_chat_global_ascii_only(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Combat {
     #[serde(default = "default_combat_weapon_ranges")]
     pub weapon_ranges: Vec<WeaponRange>,
@@ -1354,6 +1396,8 @@ pub struct Settings {
     pub auto_pickup: AutoPickup,
     #[serde(default)]
     pub moderation: Moderation,
+    #[serde(default)]
+    pub chat: Chat,
 }
 
 impl Settings {

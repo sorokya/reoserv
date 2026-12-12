@@ -67,6 +67,10 @@ mod trade;
 mod utils;
 
 impl Map {
+    pub fn id(&self) -> i32 {
+        self.id
+    }
+
     pub fn new(
         id: i32,
         file_size: i32,

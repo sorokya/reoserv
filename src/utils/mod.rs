@@ -1,3 +1,8 @@
+use std::time::Duration;
+
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+pub const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
+
 mod capitalize;
 pub use capitalize::capitalize;
 mod dressed_for_wedding;

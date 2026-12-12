@@ -12,8 +12,14 @@ use eolib::{
 };
 use eoplus::Arg;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
 
-use crate::{character::Character, map::MapHandle, world::WorldHandle};
+use crate::{
+    character::Character,
+    map::MapHandle,
+    utils::{LONG_REQUEST_TIMEOUT, REQUEST_TIMEOUT},
+    world::WorldHandle,
+};
 
 use super::{ClientState, Command, PartyRequest, Socket, player::Player};
 
@@ -76,20 +82,22 @@ impl PlayerHandle {
     ) -> Result<Box<Character>, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetCharacter { respond_to: tx });
-        match rx.await {
-            Ok(Ok(character)) => Ok(character),
-            Ok(Err(e)) => Err(Box::new(e)),
-            Err(_) => Err("Failed to get character. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(Ok(character))) => Ok(character),
+            Ok(Ok(Err(e))) => Err(Box::new(e)),
+            Ok(Err(_)) => Err("Failed to get character. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get character".into()),
         }
     }
 
     pub async fn get_map(&self) -> Result<MapHandle, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetMap { respond_to: tx });
-        match rx.await {
-            Ok(Ok(map)) => Ok(map),
-            Ok(Err(e)) => Err(Box::new(e)),
-            Err(_) => Err("Failed to get map. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(Ok(map))) => Ok(map),
+            Ok(Ok(Err(e))) => Err(Box::new(e)),
+            Ok(Err(_)) => Err("Failed to get map. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get map".into()),
         }
     }
 
@@ -98,18 +106,20 @@ impl PlayerHandle {
     ) -> Result<PartyRequest, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPartyRequest { respond_to: tx });
-        match rx.await {
-            Ok(party_request) => Ok(party_request),
-            Err(_) => Err("Failed to get party request. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(party_request)) => Ok(party_request),
+            Ok(Err(_)) => Err("Failed to get party request. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get party request".into()),
         }
     }
 
     pub async fn get_player_id(&self) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerId { respond_to: tx });
-        match rx.await {
-            Ok(player_id) => Ok(player_id),
-            Err(_) => Err("Failed to get player id. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(player_id)) => Ok(player_id),
+            Ok(Err(_)) => Err("Failed to get player id. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get player id".into()),
         }
     }
 
@@ -120,18 +130,20 @@ impl PlayerHandle {
         let _ = self
             .tx
             .send(Command::GetInteractPlayerId { respond_to: tx });
-        match rx.await {
-            Ok(id) => Ok(id),
-            Err(_) => Err("Failed to get interact player id. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(id)) => Ok(id),
+            Ok(Err(_)) => Err("Failed to get interact player id. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get interact player id".into()),
         }
     }
 
     pub async fn get_state(&self) -> Result<ClientState, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetState { respond_to: tx });
-        match rx.await {
-            Ok(state) => Ok(state),
-            Err(_) => Err("Failed to get state. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(state)) => Ok(state),
+            Ok(Err(_)) => Err("Failed to get state. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get state".into()),
         }
     }
 
@@ -140,9 +152,10 @@ impl PlayerHandle {
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::IsTradeAccepted { respond_to: tx });
-        match rx.await {
-            Ok(accepted) => Ok(accepted),
-            Err(_) => Err("Failed to check if trade accepted. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(accepted)) => Ok(accepted),
+            Ok(Err(_)) => Err("Failed to check if trade accepted. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for trade accepted check".into()),
         }
     }
 
@@ -185,7 +198,9 @@ impl PlayerHandle {
     ) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::SendAwait(action, family, buf, tx));
-        rx.await
+        timeout(LONG_REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for send packet".to_string())?
             .map_err(|_| "Failed to send packet. Channel closed".to_string())
     }
 

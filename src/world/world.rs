@@ -4,7 +4,13 @@ use crate::{
 
 use super::{Command, Party, load_maps::load_maps};
 use chrono::Utc;
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 #[derive(Debug)]
@@ -30,6 +36,7 @@ pub struct World {
     global_locked: bool,
     connection_log: ConnectionLog,
     start_time: i64,
+    tick_pending: Arc<AtomicBool>,
 }
 
 mod add_player;
@@ -49,7 +56,11 @@ mod shutdown;
 mod tick;
 
 impl World {
-    pub fn new(rx: UnboundedReceiver<Command>, db: crate::db::DbHandle) -> Self {
+    pub fn new(
+        rx: UnboundedReceiver<Command>,
+        db: crate::db::DbHandle,
+        tick_pending: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             rx,
             db,
@@ -72,6 +83,7 @@ impl World {
             global_locked: false,
             connection_log: ConnectionLog::new(),
             start_time: Utc::now().timestamp(),
+            tick_pending,
         }
     }
 
@@ -329,6 +341,7 @@ impl World {
             Command::Shutdown { respond_to } => self.shutdown(respond_to).await,
 
             Command::Tick => {
+                self.tick_pending.store(false, Ordering::Release);
                 self.tick().await;
             }
 

@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use super::{Command, Connection, Db, DbTransaction, IntoDbRequest};
@@ -108,7 +110,17 @@ impl DbHandle {
 async fn run_db(mut db: Db) {
     loop {
         if let Some(command) = db.rx.recv().await {
+            let name = command.name();
+            let start = Instant::now();
             db.handle_command(command).await;
+            let elapsed = start.elapsed();
+            if elapsed > Duration::from_millis(50) {
+                tracing::warn!(
+                    command = name,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "Slow db command"
+                );
+            }
         }
     }
 }

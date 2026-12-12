@@ -1,10 +1,16 @@
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PartyRequestType, server::PartyExpShare};
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use crate::{character::Character, map::MapHandle, player::PlayerHandle};
+use crate::{character::Character, map::MapHandle, player::PlayerHandle, utils::REQUEST_TIMEOUT};
 
 use super::{Command, Party, world::World};
 
@@ -12,15 +18,21 @@ use super::{Command, Party, world::World};
 pub struct WorldHandle {
     tx: mpsc::UnboundedSender<Command>,
     pub is_alive: bool,
+    tick_pending: Arc<AtomicBool>,
 }
 
 impl WorldHandle {
     pub fn new(db: crate::db::DbHandle) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let world = World::new(rx, db);
+        let tick_pending = Arc::new(AtomicBool::new(false));
+        let world = World::new(rx, db, tick_pending.clone());
         tokio::spawn(run_world(world));
 
-        Self { tx, is_alive: true }
+        Self {
+            tx,
+            is_alive: true,
+            tick_pending,
+        }
     }
 
     pub fn accept_party_request(
@@ -199,9 +211,10 @@ impl WorldHandle {
             name: name.to_owned(),
             respond_to: tx,
         });
-        match rx.await {
-            Ok(result) => result,
-            Err(_) => Err("Failed to get character by name. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("Failed to get character by name. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get character by name".into()),
         }
     }
 
@@ -214,9 +227,10 @@ impl WorldHandle {
             map_id,
             respond_to: tx,
         });
-        match rx.await {
-            Ok(result) => result,
-            Err(_) => Err("Failed to get map. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("Failed to get map. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get map".into()),
         }
     }
 
@@ -225,16 +239,19 @@ impl WorldHandle {
     ) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetNextPlayerId { respond_to: tx });
-        match rx.await {
-            Ok(id) => Ok(id),
-            Err(_) => Err("Failed to get next player id. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(id)) => Ok(id),
+            Ok(Err(_)) => Err("Failed to get next player id. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for next player id".into()),
         }
     }
 
     pub async fn get_connection_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetConnectionCount { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for connection count".to_string())?
             .map_err(|_| "Failed to get connection count. Channel closed".to_string())
     }
 
@@ -244,7 +261,9 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP connection count".to_string())?
             .map_err(|_| "Failed to get IP connection count. Channel closed".to_string())
     }
 
@@ -254,14 +273,18 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP last connect".to_string())?
             .map_err(|_| "Failed to get IP last connect. Channel closed".to_string())
     }
 
     pub async fn get_start_time(&self) -> Result<i64, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetStartTime { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for start time".to_string())?
             .map_err(|_| "Failed to get start time. Channel closed".to_string())
     }
 
@@ -271,14 +294,18 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get player".to_string())?
             .map_err(|_| "Failed to get player. Channel closed".to_string())
     }
 
     pub async fn get_player_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerCount { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for player count".to_string())?
             .map_err(|_| "Failed to get player count. Channel closed".to_string())
     }
 
@@ -288,7 +315,9 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for player party".to_string())?
             .map_err(|_| "Failed to get player party. Channel closed".to_string())
     }
 
@@ -298,7 +327,9 @@ impl WorldHandle {
             account_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for login check".to_string())?
             .map_err(|_| "Failed to check if logged in. Channel closed".to_string())
     }
 
@@ -428,12 +459,18 @@ impl WorldHandle {
         let _ = self.tx.send(Command::Shutdown { respond_to: tx });
         timeout(Duration::from_secs(60), rx)
             .await
-            .map_err(|_| "Failed to shutdown. Timeout".to_string())?
+            .map_err(|_| "Timed out waiting for shutdown".to_string())?
             .map_err(|_| "Failed to shutdown. Channel closed".to_string())
     }
 
     pub fn tick(&self) {
-        let _ = self.tx.send(Command::Tick);
+        if self
+            .tick_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            let _ = self.tx.send(Command::Tick);
+        }
     }
 
     pub fn toggle_global(&self, admin_name: String) {
@@ -466,7 +503,17 @@ impl WorldHandle {
 async fn run_world(mut world: World) {
     loop {
         if let Some(command) = world.rx.recv().await {
+            let name = command.name();
+            let start = Instant::now();
             world.handle_command(command).await;
+            let elapsed = start.elapsed();
+            if elapsed > Duration::from_millis(50) {
+                tracing::warn!(
+                    command = name,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "Slow world command"
+                );
+            }
         }
     }
 }

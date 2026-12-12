@@ -43,11 +43,8 @@ impl Player {
             let client_sequence = reader.get_char();
 
             if SETTINGS.load().server.enforce_sequence && server_sequence != client_sequence {
-                self.close(format!(
-                    "sending invalid sequence: Got {}, expected {}.",
-                    client_sequence, server_sequence
-                ))
-                .await;
+                // The original ignores a packet whose sequence does not match
+                // one of the ping values; it does not disconnect the player.
                 return;
             }
         }

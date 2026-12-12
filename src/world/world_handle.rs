@@ -1,8 +1,9 @@
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PartyRequestType, server::PartyExpShare};
 use std::{
+    collections::HashMap,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -25,6 +26,7 @@ pub struct WorldHandle {
     pub is_alive: bool,
     tick_pending: Arc<AtomicBool>,
     player_id_allocator: Arc<PlayerIdAllocator>,
+    party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
 }
 
 impl WorldHandle {
@@ -35,12 +37,14 @@ impl WorldHandle {
         let (tx, rx) = mpsc::unbounded_channel();
         let tick_pending = Arc::new(AtomicBool::new(false));
         let player_id_allocator = Arc::new(PlayerIdAllocator::new());
+        let party_members = Arc::new(RwLock::new(HashMap::new()));
         let world = World::new(
             rx,
             db,
             saver,
             tick_pending.clone(),
             player_id_allocator.clone(),
+            party_members.clone(),
         );
         tokio::spawn(run_world(world));
 
@@ -49,11 +53,21 @@ impl WorldHandle {
             is_alive: true,
             tick_pending,
             player_id_allocator,
+            party_members,
         }
     }
 
     pub fn player_id_allocator(&self) -> Arc<PlayerIdAllocator> {
         self.player_id_allocator.clone()
+    }
+
+    /// The party members of an online player, read synchronously so map
+    /// handlers do not have to wait on the world actor.
+    pub fn get_party_member_ids(&self, player_id: i32) -> Vec<i32> {
+        self.party_members
+            .read()
+            .map(|cache| cache.get(&player_id).cloned().unwrap_or_default())
+            .unwrap_or_default()
     }
 
     pub fn accept_party_request(

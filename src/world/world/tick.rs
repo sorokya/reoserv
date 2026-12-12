@@ -18,7 +18,6 @@ impl World {
         self.second_ticks += 1;
         self.npc_act_ticks += 1;
         self.item_spawn_ticks += 1;
-        self.player_recover_ticks += 1;
         self.npc_recover_ticks += 1;
         self.quake_ticks += 1;
         self.spike_ticks += 1;
@@ -55,14 +54,12 @@ impl World {
                 map.timed_cleanup();
                 map.timed_usage();
                 map.timed_profile_sync();
+                // Each player's own timer decides when their recovery is due.
+                map.recover_players();
             }
 
             if self.item_spawn_ticks >= SETTINGS.load().world.chest_spawn_rate {
                 map.spawn_items();
-            }
-
-            if self.player_recover_ticks >= SETTINGS.load().world.recover_rate {
-                map.recover_players();
             }
 
             if self.npc_recover_ticks >= SETTINGS.load().world.npc_recover_rate {
@@ -98,10 +95,6 @@ impl World {
 
         if self.item_spawn_ticks >= SETTINGS.load().world.chest_spawn_rate {
             self.item_spawn_ticks = 0;
-        }
-
-        if self.player_recover_ticks >= SETTINGS.load().world.recover_rate {
-            self.player_recover_ticks = 0;
         }
 
         if self.npc_recover_ticks >= SETTINGS.load().world.npc_recover_rate {

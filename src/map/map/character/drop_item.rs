@@ -189,6 +189,7 @@ mod tests {
             amount: 1,
             coords,
             owner,
+            owner_account_id: 0,
             protected_ticks,
         }
     }

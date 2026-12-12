@@ -13,6 +13,7 @@ use eolib::{
                 RecoverReplyServerPacket, RecoverTargetGroupServerPacket,
             },
         },
+        r#pub::server::DropRecord,
     },
 };
 use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
@@ -616,26 +617,78 @@ fn get_drop(
         drops.extend(drop_npc.drops.iter());
     }
 
-    if !drops.is_empty() {
-        drops.sort_by_key(|a| a.rate);
+    if drops.is_empty() {
+        return None;
+    }
 
-        for drop in drops {
-            let roll = rng.rand_range(0..64000);
-            if roll <= drop.rate as u32 {
-                let amount = rng.rand_range(drop.min_amount as u32..drop.max_amount as u32) as i32;
-                if amount > 0 {
-                    return Some(Item {
-                        index: -1,
-                        id: drop.item_id,
-                        amount,
-                        coords: *npc_coords,
-                        owner: target_player_id,
-                        protected_ticks: SETTINGS.load().world.drop_protect_npc,
-                    });
-                }
-            }
+    // One roll of 0..63999 against the running sum of the rates, in file order.
+    let roll = rng.rand_range(0..63_999);
+    let drop = cumulative_drop(&drops, roll)?;
+
+    if drop.min_amount <= 0 {
+        return None;
+    }
+
+    // random(range + 1) in the original, so the maximum amount is inclusive.
+    let amount = if drop.max_amount > drop.min_amount {
+        rng.rand_range(drop.min_amount as u32..drop.max_amount as u32) as i32
+    } else {
+        drop.min_amount
+    };
+
+    if amount <= 0 {
+        return None;
+    }
+
+    Some(Item {
+        index: -1,
+        id: drop.item_id,
+        amount,
+        coords: *npc_coords,
+        owner: target_player_id,
+        owner_account_id: 0,
+        protected_ticks: SETTINGS.load().world.drop_protect_npc,
+    })
+}
+
+fn cumulative_drop<'a>(drops: &[&'a DropRecord], roll: u32) -> Option<&'a DropRecord> {
+    let mut sum = 0i32;
+
+    for drop in drops {
+        sum = sum.saturating_add(drop.rate);
+        if sum >= roll as i32 {
+            return Some(*drop);
         }
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use eolib::protocol::r#pub::server::DropRecord;
+
+    use super::cumulative_drop;
+
+    fn drop_record(item_id: i32, rate: i32) -> DropRecord {
+        DropRecord {
+            item_id,
+            min_amount: 1,
+            max_amount: 1,
+            rate,
+        }
+    }
+
+    #[test]
+    fn a_single_roll_selects_from_the_running_drop_rate_sum() {
+        let first = drop_record(10, 100);
+        let second = drop_record(20, 200);
+        let drops = vec![&first, &second];
+
+        assert_eq!(cumulative_drop(&drops, 0).unwrap().item_id, 10);
+        assert_eq!(cumulative_drop(&drops, 100).unwrap().item_id, 10);
+        assert_eq!(cumulative_drop(&drops, 101).unwrap().item_id, 20);
+        assert_eq!(cumulative_drop(&drops, 300).unwrap().item_id, 20);
+        assert!(cumulative_drop(&drops, 301).is_none());
+    }
 }

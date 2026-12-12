@@ -37,6 +37,7 @@ impl Map {
                     x: item.coords.x,
                     y: item.coords.y,
                     owner: item.owner,
+                    owner_account_id: item.owner_account_id,
                     ticks: item.protected_ticks,
                 })
                 .collect(),
@@ -137,6 +138,7 @@ impl Map {
                     y: saved_item.y,
                 },
                 owner: saved_item.owner,
+                owner_account_id: saved_item.owner_account_id,
                 protected_ticks: saved_item.ticks,
             });
         }
@@ -230,6 +232,8 @@ struct SavedItem {
     x: i32,
     y: i32,
     owner: i32,
+    #[serde(default)]
+    owner_account_id: i32,
     ticks: i32,
 }
 

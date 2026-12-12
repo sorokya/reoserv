@@ -9,7 +9,10 @@ use eolib::protocol::{
 };
 use eolib::rng::Rng;
 use eoplus::Arg;
-use std::{cmp, time::Instant};
+use std::{
+    cmp,
+    time::{Duration, Instant},
+};
 
 use crate::{
     EXP_TABLE, FORMULAS, QUEST_DB, SETTINGS,
@@ -118,6 +121,7 @@ pub struct Character {
     pub ghost_walk_tokens: i32,
     pub ghost_token_refill_at: Option<Instant>,
     pub last_ghost_pass_at: Option<Instant>,
+    pub next_recover_at: Option<Instant>,
     pub auto_pickup_items: Vec<i32>,
 }
 
@@ -478,6 +482,12 @@ impl Character {
         }
         if self.last_ghost_pass_at.is_none() {
             self.last_ghost_pass_at = Some(now);
+        }
+        if self.next_recover_at.is_none() {
+            let settings = SETTINGS.load();
+            let interval_ms =
+                settings.world.recover_rate.max(0) as u64 * settings.world.tick_rate.max(0) as u64;
+            self.next_recover_at = Some(now + Duration::from_millis(interval_ms));
         }
 
         let mut quests_progressed = Vec::new();

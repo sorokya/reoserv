@@ -34,10 +34,9 @@ max_players = 200
 # connection. 0 for no limit.
 max_packet_length = 300
 
-# How often to send a ping to connected clients
-# clients are disconnected if they fail to respond to the first
-# ping before the next one is sent.
-ping_rate = 60
+# How often to send a ping to connected clients, in seconds (the original: 20)
+# clients are disconnected after two pings go unanswered.
+ping_rate = 20
 
 # Number of failed login attempts before connection is closed
 max_login_attempts = 3
@@ -156,16 +155,16 @@ y = 24
 drop_distance = 2
 
 # Seconds a player dropped item is protected from another player picking it up
-drop_protect_player = 5
+drop_protect_player = 6
 
 # Seconds a NPC dropped item is protected from another player picking it up
-drop_protect_npc = 30
+drop_protect_npc = 61
 
-# How often players recover HP/TP in ticks
-recover_rate = 720
+# How often each player recovers HP/TP in server ticks, counted from their login
+recover_rate = 488
 
-# How often npcs recover HP/TP in ticks
-npc_recover_rate = 840
+# How often npcs recover HP/TP in server ticks
+npc_recover_rate = 1128
 
 # How often chests respawn in ticks
 chest_spawn_rate = 480
@@ -294,8 +293,14 @@ instant_spawn = false
 # if false they will always act even if there are no players
 freeze_on_empty_map = true
 
-# Range in which an aggroed NPC will chase a player
-chase_distance = 10
+# Range in which an aggressive NPC acquires a new target
+aggro_distance = 11
+
+# Range at which an aggroed NPC keeps chasing its target
+chase_distance = 16
+
+# Maximum number of NPCs that may chase a single player
+max_chasers = 2
 
 # Ticks until an aggroed NPC will give up chasing/attacking a player
 bored_timer = 240
@@ -312,6 +317,7 @@ speed_3 = 15
 speed_4 = 30
 speed_5 = 60
 speed_6 = 120
+speed_7 = 240
 
 # How often in server ticks npcs should be checked for speech
 # (This should be a multiple of npc tick_rate)

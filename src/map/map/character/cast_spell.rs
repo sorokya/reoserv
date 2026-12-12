@@ -18,7 +18,7 @@ use crate::utils::in_client_range;
 use crate::{
     NPC_DB, SPELL_DB,
     character::SpellTarget,
-    formulas::{CombatKind, DamageInput},
+    formulas::{CombatKind, DamageInput, elements},
     map::QUERY_RADIUS,
 };
 
@@ -453,7 +453,22 @@ impl Map {
                     target_sitting: false,
                 };
 
-                npc.damage(&mut self.rng, player_id, &input, CombatKind::Spell, false)
+                let element_mult = elements::spell_mult_vs_npc(
+                    spell_data.element,
+                    spell_data.element_power,
+                    &attacker.element_resistances,
+                    npc_data.element_weakness,
+                    npc_data.element_weakness_damage,
+                );
+
+                npc.damage(
+                    &mut self.rng,
+                    player_id,
+                    &input,
+                    element_mult,
+                    CombatKind::Spell,
+                    false,
+                )
             };
 
             (
@@ -519,7 +534,7 @@ impl Map {
         spell_data: &EsfRecord,
         party_player_ids: &[i32],
     ) {
-        let (coords, tp, direction, accuracy, min_damage, max_damage) =
+        let (coords, tp, direction, accuracy, min_damage, max_damage, caster_resistances) =
             match self.characters.get(&player_id) {
                 Some(character) => (
                     character.coords,
@@ -528,6 +543,7 @@ impl Map {
                     character.accuracy,
                     character.min_damage,
                     character.max_damage,
+                    character.element_resistances,
                 ),
                 None => return,
             };
@@ -545,8 +561,8 @@ impl Map {
             return;
         }
 
-        let target_coords = match self.characters.get(&target_player_id) {
-            Some(character) => character.coords,
+        let (target_coords, target_resistances) = match self.characters.get(&target_player_id) {
+            Some(character) => (character.coords, character.element_resistances),
             None => return,
         };
 
@@ -556,6 +572,13 @@ impl Map {
 
         let min_damage = min_damage + spell_data.min_damage;
         let max_damage = max_damage + spell_data.max_damage;
+
+        let element_mult = elements::spell_mult_vs_player(
+            spell_data.element,
+            spell_data.element_power,
+            &caster_resistances,
+            &target_resistances,
+        );
 
         let damage_dealt = {
             let target_character = match self.characters.get_mut(&target_player_id) {
@@ -573,6 +596,7 @@ impl Map {
                 min_damage,
                 max_damage,
                 accuracy,
+                element_mult,
                 false,
                 CombatKind::Spell,
             )

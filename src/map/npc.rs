@@ -56,12 +56,13 @@ impl Npc {
         rng: &mut Rng,
         player_id: i32,
         input: &DamageInput,
+        element_mult: f64,
         kind: CombatKind,
         critical: bool,
     ) -> i32 {
         let formulas = FORMULAS.load();
 
-        let damage = calculate_damage(&formulas, kind, input, rng, critical);
+        let damage = calculate_damage(&formulas, kind, input, rng, element_mult, critical);
 
         self.hp -= cmp::min(damage, self.hp) as i32;
         if self.hp > 0 {

@@ -14,7 +14,7 @@ use eolib::protocol::{
 use crate::{
     ITEM_DB, NPC_DB, SETTINGS,
     character::Character,
-    formulas::{CombatKind, DamageInput},
+    formulas::{CombatKind, DamageInput, elements},
     map::map::ArenaPlayer,
     utils::{get_distance, get_next_coords},
 };
@@ -201,10 +201,18 @@ impl Map {
                     target_sitting: false,
                 };
 
+                let element_mult = elements::weapon_mult_vs_npc(
+                    attacker.weapon_element(),
+                    &attacker.element_resistances,
+                    npc_data.element_weakness,
+                    npc_data.element_weakness_damage,
+                );
+
                 npc.damage(
                     &mut self.rng,
                     player_id,
                     &input,
+                    element_mult,
                     CombatKind::Physical,
                     critical,
                 )
@@ -350,15 +358,26 @@ impl Map {
     }
 
     fn attack_player_pk(&mut self, player_id: i32, target_player_id: i32, direction: Direction) {
-        let (coords, accuracy, min_damage, max_damage) = match self.characters.get(&player_id) {
-            Some(character) => (
-                character.coords,
-                character.accuracy,
-                character.min_damage,
-                character.max_damage,
-            ),
+        let target_resistances = match self.characters.get(&target_player_id) {
+            Some(character) => character.element_resistances,
             None => return,
         };
+
+        let (coords, accuracy, min_damage, max_damage, element_mult) =
+            match self.characters.get(&player_id) {
+                Some(character) => (
+                    character.coords,
+                    character.accuracy,
+                    character.min_damage,
+                    character.max_damage,
+                    elements::weapon_mult_vs_player(
+                        character.weapon_element(),
+                        &character.element_resistances,
+                        &target_resistances,
+                    ),
+                ),
+                None => return,
+            };
 
         let target_character = match self.characters.get_mut(&target_player_id) {
             Some(character) => character,
@@ -377,6 +396,7 @@ impl Map {
             min_damage,
             max_damage,
             accuracy,
+            element_mult,
             critical,
             CombatKind::Physical,
         );

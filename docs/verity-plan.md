@@ -43,7 +43,7 @@ copy it.
   keep working); formulas go in `config/Formulas.ron` (and `src/formulas.rs`).
 - Gameplay-visible changes are listed in the changelog for server operators.
 
-## Phase A: exploits and crashes (four parallel tasks)
+## Phase A: exploits and crashes (four parallel tasks) — done
 
 **A1 — movement and warps** (`walk.rs`, `face.rs`, `stand.rs`, `handlers/warp.rs`, `is_tile_*`)
 - Warp accept: enter the warp session's map; reject a mismatched map id (T1-#1).

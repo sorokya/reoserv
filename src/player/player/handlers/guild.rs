@@ -330,7 +330,12 @@ impl Player {
                 None => return,
             };
 
-            if character.guild_rank.unwrap() > 1 {
+            let guild_rank = match character.guild_rank {
+                Some(guild_rank) => guild_rank,
+                None => return,
+            };
+
+            if guild_rank > 1 {
                 return;
             }
 
@@ -339,7 +344,7 @@ impl Player {
                 None => return,
             };
 
-            let guild_bank = get_guild_bank(&db, character.guild_tag.as_ref().unwrap()).await;
+            let guild_bank = get_guild_bank(&db, tag).await;
             if guild_bank < SETTINGS.load().guild.recruit_cost {
                 player.send(
                     PacketAction::Reply,
@@ -444,7 +449,11 @@ impl Player {
                         }
                     };
 
-                    member_map.kick_from_guild(member.player_id.unwrap());
+                    let member_player_id = match member.player_id {
+                        Some(player_id) => player_id,
+                        None => return,
+                    };
+                    member_map.kick_from_guild(member_player_id);
 
                     // TODO: Guild announce
                     // self.world.guild_announcement(guild_id, "Blah was kicked from the guild")
@@ -519,6 +528,11 @@ impl Player {
                 }
             };
 
+            let guild_tag = match character.guild_tag.as_ref() {
+                Some(guild_tag) => guild_tag,
+                None => return,
+            };
+
             let player = match &character.player {
                 Some(player) => player,
                 None => return,
@@ -526,8 +540,7 @@ impl Player {
 
             match packet.info_type {
                 GuildInfoType::Description => {
-                    let description =
-                        get_guild_description(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let description = get_guild_description(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Take,
@@ -536,7 +549,7 @@ impl Player {
                     );
                 }
                 GuildInfoType::Ranks => {
-                    let ranks = get_guild_ranks(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let ranks = get_guild_ranks(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Rank,
@@ -557,8 +570,7 @@ impl Player {
                     );
                 }
                 GuildInfoType::Bank => {
-                    let gold_amount =
-                        get_guild_bank(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let gold_amount = get_guild_bank(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Sell,
@@ -693,24 +705,17 @@ impl Player {
                 None => return,
             }
 
+            let guild_tag = match character.guild_tag.as_ref() {
+                Some(guild_tag) => guild_tag,
+                None => return,
+            };
+
             match info_type_data {
                 GuildAgreeClientPacketInfoTypeData::Description(description) => {
-                    update_guild_description(
-                        player,
-                        character.guild_tag.as_ref().unwrap(),
-                        description.description,
-                        &db,
-                    )
-                    .await
+                    update_guild_description(player, guild_tag, description.description, &db).await
                 }
                 GuildAgreeClientPacketInfoTypeData::Ranks(ranks) => {
-                    update_guild_ranks(
-                        player,
-                        character.guild_tag.as_ref().unwrap(),
-                        ranks.ranks,
-                        &db,
-                    )
-                    .await
+                    update_guild_ranks(player, guild_tag, ranks.ranks, &db).await
                 }
             }
         });
@@ -839,7 +844,11 @@ impl Player {
                 }
             };
 
-            map.update_guild_rank(target_character.player_id.unwrap(), packet.rank, rank_str);
+            let target_player_id = match target_character.player_id {
+                Some(player_id) => player_id,
+                None => return,
+            };
+            map.update_guild_rank(target_player_id, packet.rank, rank_str);
 
             player.send_guild_reply(GuildReply::Updated);
         });
@@ -1138,6 +1147,15 @@ impl Player {
                 if leader_count == 1 {
                     player.send_server_message("You are the last leader and cannot leave the guild. You must promote someone else to leader first.");
 
+                    let guild_name = match character.guild_name.clone() {
+                        Some(guild_name) => guild_name,
+                        None => return,
+                    };
+                    let rank_name = match character.guild_rank_string.clone() {
+                        Some(rank_name) => rank_name,
+                        None => return,
+                    };
+
                     // This is dumb but it tricks the v28 client into keeping you in your guild
                     player.send(
                         PacketAction::Agree,
@@ -1145,8 +1163,8 @@ impl Player {
                         &GuildAgreeServerPacket {
                             recruiter_id: player_id,
                             guild_tag: guild_tag.to_owned(),
-                            guild_name: character.guild_name.unwrap().clone(),
-                            rank_name: character.guild_rank_string.unwrap().clone(),
+                            guild_name,
+                            rank_name,
                         },
                     );
 

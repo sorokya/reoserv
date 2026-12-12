@@ -13,6 +13,7 @@ use eolib::{
             CharacterReplyServerPacketReplyCodeDataDeleted,
             CharacterReplyServerPacketReplyCodeDataExists,
             CharacterReplyServerPacketReplyCodeDataFull,
+            CharacterReplyServerPacketReplyCodeDataFull3,
             CharacterReplyServerPacketReplyCodeDataNotApproved,
             CharacterReplyServerPacketReplyCodeDataOk,
         },
@@ -66,6 +67,34 @@ impl Player {
                 WrongSessionIdError::new(session_id, create.session_id)
             ))
             .await;
+            return;
+        }
+
+        // Re-check here too: the limit was only checked on Character Request, so
+        // repeated Creates could exceed it.
+        let num_of_characters = match get_num_of_characters(&self.db, self.account_id).await {
+            Ok(num_of_characters) => num_of_characters,
+            Err(e) => {
+                self.close(format!("Error getting number of characters: {}", e))
+                    .await;
+                return;
+            }
+        };
+
+        if num_of_characters >= SETTINGS.load().account.max_characters {
+            let _ = self
+                .bus
+                .send(
+                    PacketAction::Reply,
+                    PacketFamily::Character,
+                    CharacterReplyServerPacket {
+                        reply_code: CharacterReply::Full,
+                        reply_code_data: Some(CharacterReplyServerPacketReplyCodeData::Full(
+                            CharacterReplyServerPacketReplyCodeDataFull::new(),
+                        )),
+                    },
+                )
+                .await;
             return;
         }
 
@@ -265,9 +294,9 @@ impl Player {
                     PacketAction::Reply,
                     PacketFamily::Character,
                     CharacterReplyServerPacket {
-                        reply_code: CharacterReply::Full,
-                        reply_code_data: Some(CharacterReplyServerPacketReplyCodeData::Full(
-                            CharacterReplyServerPacketReplyCodeDataFull::new(),
+                        reply_code: CharacterReply::Full3,
+                        reply_code_data: Some(CharacterReplyServerPacketReplyCodeData::Full3(
+                            CharacterReplyServerPacketReplyCodeDataFull3::new(),
                         )),
                     },
                 )

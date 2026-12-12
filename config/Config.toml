@@ -25,6 +25,11 @@ hangup_delay = 10
 # Maximum amount of players allowed to enter the game
 max_players = 200
 
+# Maximum length of a packet from a client, in bytes, its 2-byte length header
+# included (the original server's limit is 300). Longer packets close the
+# connection. 0 for no limit.
+max_packet_length = 300
+
 # How often to send a ping to connected clients
 # clients are disconnected if they fail to respond to the first
 # ping before the next one is sent.

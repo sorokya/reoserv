@@ -12,6 +12,8 @@ pub struct Server {
     pub max_connections: i32,
     #[serde(default = "default_server_max_players")]
     pub max_players: i32,
+    #[serde(default = "default_server_max_packet_length")]
+    pub max_packet_length: usize,
     #[serde(default = "default_server_max_connections_per_ip")]
     pub max_connections_per_ip: i32,
     #[serde(default = "default_server_ip_reconnect_limit")]
@@ -52,6 +54,9 @@ fn default_server_max_connections() -> i32 {
 }
 fn default_server_max_players() -> i32 {
     200
+}
+fn default_server_max_packet_length() -> usize {
+    300
 }
 fn default_server_max_connections_per_ip() -> i32 {
     3
@@ -98,6 +103,7 @@ impl Default for Server {
             websocket_port: default_server_websocket_port(),
             max_connections: default_server_max_connections(),
             max_players: default_server_max_players(),
+            max_packet_length: default_server_max_packet_length(),
             max_connections_per_ip: default_server_max_connections_per_ip(),
             ip_reconnect_limit: default_server_ip_reconnect_limit(),
             hangup_delay: default_server_hangup_delay(),

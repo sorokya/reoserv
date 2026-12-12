@@ -28,7 +28,7 @@ use tokio::{
 };
 use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 
-use crate::PACKET_RATE_LIMITS;
+use crate::{PACKET_RATE_LIMITS, SETTINGS};
 
 use super::PacketLog;
 
@@ -324,10 +324,12 @@ pub fn frame_packet(
 }
 
 pub async fn run_reader(mut reader: ReaderHalf, tx: mpsc::Sender<IncomingFrame>) {
+    let max_packet_length = SETTINGS.load().server.max_packet_length;
+
     loop {
         let result = match &mut reader {
-            ReaderHalf::Standard(reader) => read_tcp_frame(reader).await,
-            ReaderHalf::Web(reader) => read_web_frame(reader).await,
+            ReaderHalf::Standard(reader) => read_tcp_frame(reader, max_packet_length).await,
+            ReaderHalf::Web(reader) => read_web_frame(reader, max_packet_length).await,
         };
 
         let (frame, done) = match result {
@@ -508,7 +510,14 @@ pub async fn run_writer(
     }
 }
 
-async fn read_tcp_frame<R>(reader: &mut R) -> io::Result<Option<Bytes>>
+/// Whether a frame whose header declares `length` body bytes is longer than the
+/// limit. Like the original, the limit counts the whole frame, its 2-byte length
+/// header included.
+fn exceeds_max_packet_length(length: usize, max_packet_length: usize) -> bool {
+    max_packet_length != 0 && length + 2 > max_packet_length
+}
+
+async fn read_tcp_frame<R>(reader: &mut R, max_packet_length: usize) -> io::Result<Option<Bytes>>
 where
     R: AsyncRead + Unpin,
 {
@@ -527,7 +536,18 @@ where
         ));
     }
 
-    let mut body = vec![0u8; length as usize];
+    let length = length as usize;
+    if exceeds_max_packet_length(length, max_packet_length) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "Packet length {} exceeds maximum {}",
+                length, max_packet_length
+            ),
+        ));
+    }
+
+    let mut body = vec![0u8; length];
     if !body.is_empty() {
         match reader.read_exact(&mut body).await {
             Ok(_) => {}
@@ -544,7 +564,10 @@ where
     Ok(Some(Bytes::from(body)))
 }
 
-async fn read_web_frame(reader: &mut WebReader) -> io::Result<Option<Bytes>> {
+async fn read_web_frame(
+    reader: &mut WebReader,
+    max_packet_length: usize,
+) -> io::Result<Option<Bytes>> {
     match reader.next().await {
         Some(Ok(Message::Binary(buf))) => {
             if buf.len() < 4 {
@@ -561,6 +584,16 @@ async fn read_web_frame(reader: &mut WebReader) -> io::Result<Option<Bytes>> {
                     length,
                     buf.len() - 2
                 );
+            }
+
+            if length >= 0 && exceeds_max_packet_length(length as usize, max_packet_length) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "Packet length {} exceeds maximum {}",
+                        length, max_packet_length
+                    ),
+                ));
             }
 
             Ok(Some(Bytes::copy_from_slice(&buf[2..])))
@@ -614,7 +647,7 @@ mod tests {
             }
         });
 
-        let body = read_tcp_frame(&mut server).await.unwrap().unwrap();
+        let body = read_tcp_frame(&mut server, 300).await.unwrap().unwrap();
         writer.await.unwrap();
 
         assert_eq!(body.as_ref(), expected.as_slice());
@@ -647,12 +680,49 @@ mod tests {
         client.write_all(&combined).await.unwrap();
         drop(client);
 
-        let got_first = read_tcp_frame(&mut server).await.unwrap().unwrap();
-        let got_second = read_tcp_frame(&mut server).await.unwrap().unwrap();
+        let got_first = read_tcp_frame(&mut server, 300).await.unwrap().unwrap();
+        let got_second = read_tcp_frame(&mut server, 300).await.unwrap().unwrap();
 
         assert_eq!(got_first.as_ref(), first_body.as_slice());
         assert_eq!(got_second.as_ref(), second_body.as_slice());
-        assert!(read_tcp_frame(&mut server).await.unwrap().is_none());
+        assert!(read_tcp_frame(&mut server, 300).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn max_packet_length_zero_means_unlimited() {
+        assert!(exceeds_max_packet_length(299, 300));
+        assert!(!exceeds_max_packet_length(298, 300));
+        assert!(!exceeds_max_packet_length(usize::MAX, 0));
+    }
+
+    #[tokio::test]
+    async fn over_length_frame_is_rejected_before_body_is_read() {
+        let (mut client, mut server) = tokio::io::duplex(1024);
+        let length_bytes = encode_number(400).unwrap();
+
+        // Only send the length header. If the reader tried to read (or allocate)
+        // the declared body, this test would hang instead of failing fast.
+        client.write_all(&length_bytes[..2]).await.unwrap();
+
+        let result = tokio::time::timeout(Duration::from_secs(1), read_tcp_frame(&mut server, 300))
+            .await
+            .expect("reader waited for the over-length body");
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn zero_max_packet_length_allows_large_frames() {
+        let (mut client, mut server) = tokio::io::duplex(2048);
+        let data = Bytes::from(vec![0x2a; 400]);
+        let frame = frame_packet(PacketAction::Init, PacketFamily::Init, data.clone(), 0).unwrap();
+
+        client.write_all(&frame).await.unwrap();
+        drop(client);
+
+        let body = read_tcp_frame(&mut server, 0).await.unwrap().unwrap();
+
+        assert_eq!(&body[2..], data.as_ref());
     }
 
     #[tokio::test]
@@ -722,7 +792,7 @@ mod tests {
             write_packets(&mut server, rx, writer_multiple).await
         });
 
-        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        let body = read_tcp_frame(&mut client, 300).await.unwrap().unwrap();
         assert_body_eq(
             &body,
             PacketAction::Ping,
@@ -742,7 +812,7 @@ mod tests {
         .await
         .unwrap();
 
-        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        let body = read_tcp_frame(&mut client, 300).await.unwrap().unwrap();
         assert_body_eq(&body, PacketAction::Player, PacketFamily::Walk, &second, 12);
 
         drop(tx);
@@ -778,10 +848,10 @@ mod tests {
             write_packets(&mut server, rx, multiple).await
         });
 
-        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        let body = read_tcp_frame(&mut client, 300).await.unwrap().unwrap();
         assert_body_eq(&body, PacketAction::Init, PacketFamily::Init, &first, 0);
 
-        let body = read_tcp_frame(&mut client).await.unwrap().unwrap();
+        let body = read_tcp_frame(&mut client, 300).await.unwrap().unwrap();
         assert_body_eq(
             &body,
             PacketAction::Ping,
@@ -790,7 +860,7 @@ mod tests {
             0,
         );
 
-        assert!(read_tcp_frame(&mut client).await.unwrap().is_none());
+        assert!(read_tcp_frame(&mut client, 300).await.unwrap().is_none());
 
         writer_task.await.unwrap().unwrap();
     }

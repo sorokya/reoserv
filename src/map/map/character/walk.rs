@@ -17,8 +17,6 @@ use crate::{
 
 use super::super::Map;
 
-const GHOST_WALK_TOKENS: i32 = 2;
-const GHOST_TOKEN_REFILL_SECS: u64 = 13;
 const GHOST_PASS_COOLDOWN_SECS: u64 = 7;
 
 impl Map {
@@ -70,11 +68,8 @@ impl Map {
                 None => return,
             };
 
-            if !consume_ghost_token(
-                &mut character.ghost_walk_tokens,
-                &mut character.ghost_token_refill_at,
-                now,
-            ) {
+            // The budget refills in the map's once-a-second pass (timed_player_counters).
+            if !consume_ghost_token(&mut character.ghost_walk_tokens) {
                 return;
             }
         }
@@ -296,20 +291,7 @@ fn coord_delta_too_large(server_coords: Coords, client_coords: Coords) -> bool {
     !(-3..=3).contains(&delta)
 }
 
-fn consume_ghost_token(tokens: &mut i32, last_refill: &mut Option<Instant>, now: Instant) -> bool {
-    let should_refill = match *last_refill {
-        Some(last_refill) => now.duration_since(last_refill).as_secs() >= GHOST_TOKEN_REFILL_SECS,
-        None => {
-            *last_refill = Some(now);
-            false
-        }
-    };
-
-    if should_refill {
-        *tokens = GHOST_WALK_TOKENS;
-        *last_refill = Some(now);
-    }
-
+fn consume_ghost_token(tokens: &mut i32) -> bool {
     if *tokens > 0 {
         *tokens -= 1;
         true
@@ -354,53 +336,12 @@ mod tests {
     }
 
     #[test]
-    fn ghost_token_without_refill_time_starts_empty() {
-        let now = Instant::now();
-        let mut tokens = 0;
-        let mut last_refill = None;
-
-        assert!(!consume_ghost_token(&mut tokens, &mut last_refill, now));
-        assert_eq!(last_refill, Some(now));
-    }
-
-    #[test]
-    fn ghost_tokens_refill_to_two_every_thirteen_seconds() {
-        let start = Instant::now();
-        let mut tokens = 0;
-        let mut last_refill = Some(start);
-
-        assert!(!consume_ghost_token(
-            &mut tokens,
-            &mut last_refill,
-            start + Duration::from_secs(12)
-        ));
-
-        assert!(consume_ghost_token(
-            &mut tokens,
-            &mut last_refill,
-            start + Duration::from_secs(13)
-        ));
-        assert_eq!(tokens, 1);
-
-        assert!(consume_ghost_token(
-            &mut tokens,
-            &mut last_refill,
-            start + Duration::from_secs(13)
-        ));
+    fn ghost_tokens_are_spent_until_empty() {
+        let mut tokens = 2;
+        assert!(consume_ghost_token(&mut tokens));
+        assert!(consume_ghost_token(&mut tokens));
+        assert!(!consume_ghost_token(&mut tokens));
         assert_eq!(tokens, 0);
-
-        assert!(!consume_ghost_token(
-            &mut tokens,
-            &mut last_refill,
-            start + Duration::from_secs(25)
-        ));
-
-        assert!(consume_ghost_token(
-            &mut tokens,
-            &mut last_refill,
-            start + Duration::from_secs(26)
-        ));
-        assert_eq!(tokens, 1);
     }
 
     #[test]

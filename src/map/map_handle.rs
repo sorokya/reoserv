@@ -564,8 +564,8 @@ impl MapHandle {
         let _ = self.tx.send(Command::RecoverNpcs);
     }
 
-    pub fn recover_players(&self) {
-        let _ = self.tx.send(Command::RecoverPlayers);
+    pub fn timed_player_counters(&self) {
+        let _ = self.tx.send(Command::TimedPlayerCounters);
     }
 
     pub fn remove_board_post(&self, player_id: i32, board_id: i32, post_id: i32) {

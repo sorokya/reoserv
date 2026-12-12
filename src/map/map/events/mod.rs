@@ -1,7 +1,6 @@
 mod abandon_arena;
 mod act_npcs;
 mod recover_npcs;
-mod recover_players;
 mod spawn_items;
 mod spawn_npcs;
 mod timed_arena;
@@ -11,6 +10,7 @@ mod timed_door_close;
 mod timed_drain;
 mod timed_drop_protection;
 mod timed_evacuate;
+mod timed_player_counters;
 mod timed_profile_sync;
 mod timed_quake;
 mod timed_spikes;

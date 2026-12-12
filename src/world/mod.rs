@@ -1,4 +1,6 @@
 mod command;
+/// World ticks in one second (the world ticks every 125 ms).
+pub const ONE_SECOND: i32 = 8;
 pub use command::Command;
 mod load_maps;
 mod player_id_allocator;

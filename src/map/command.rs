@@ -316,7 +316,7 @@ pub enum Command {
         track_id: i32,
     },
     RecoverNpcs,
-    RecoverPlayers,
+    TimedPlayerCounters,
     Reload {
         file: Box<Emf>,
         file_size: i32,
@@ -638,7 +638,7 @@ impl Command {
             Command::PlayInstrument { .. } => "PlayInstrument",
             Command::PlayJukeboxTrack { .. } => "PlayJukeboxTrack",
             Command::RecoverNpcs => "RecoverNpcs",
-            Command::RecoverPlayers => "RecoverPlayers",
+            Command::TimedPlayerCounters => "TimedPlayerCounters",
             Command::Reload { .. } => "Reload",
             Command::RemoveBoardPost { .. } => "RemoveBoardPost",
             Command::RemoveCitizenship { .. } => "RemoveCitizenship",

@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use eolib::{
     data::{EoReader, EoSerialize},
     protocol::net::{
@@ -33,11 +31,10 @@ impl Player {
         }
 
         let settings = SETTINGS.load();
-        if !self.drop_budget.try_consume(
-            Instant::now(),
-            settings.ground_items.drop_budget,
-            Duration::from_secs(settings.ground_items.budget_window.max(0) as u64),
-        ) {
+        if !self
+            .drop_budget
+            .try_spend(settings.ground_items.drop_budget)
+        {
             return;
         }
 

@@ -792,7 +792,7 @@ fn default_chat_global_budget() -> i32 {
     3
 }
 fn default_chat_budget_window() -> i32 {
-    60
+    61
 }
 fn default_chat_max_length() -> usize {
     128
@@ -1049,7 +1049,7 @@ fn default_ground_items_drop_budget() -> i32 {
     20
 }
 fn default_ground_items_budget_window() -> i32 {
-    60
+    61
 }
 fn default_ground_items_max_own_per_tile() -> i32 {
     10

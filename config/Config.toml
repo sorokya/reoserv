@@ -254,8 +254,9 @@ max_items = 1000
 # 0 for no limit
 drop_budget = 20
 
-# Seconds before a player's drop budget is refilled
-budget_window = 60
+# Seconds between refills of a player's drop budget, counted once a second
+# from login (the original refills it with the 61-second recovery)
+budget_window = 61
 
 # Maximum number of a player's own items allowed on a single tile
 # 0 for no limit
@@ -548,8 +549,9 @@ local_budget = 30
 # 0 disables the global chat budget
 global_budget = 3
 
-# Number of seconds before both chat budgets are refilled
-budget_window = 60
+# Seconds between refills of both chat budgets, counted once a second from
+# login (the original refills them with the 61-second recovery)
+budget_window = 61
 
 # Maximum length of a chat message in characters
 # 0 disables the length cap

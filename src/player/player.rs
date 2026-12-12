@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PacketAction, PacketFamily, Version, server::GuildReplyServerPacket};
 use eolib::rng::Rng;
@@ -17,17 +15,6 @@ use super::{
     Captcha, ClientState, Command, PartyRequest, WarpSession,
     packet_bus::{IncomingFrame, Outgoing, PacketBus, PlayerConnection},
 };
-
-/// Per-player chat token buckets, refilled lazily after the configured window.
-///
-/// The counters live in the player actor so spending a token never needs a
-/// round-trip to the map or world actor.
-#[derive(Debug)]
-pub struct ChatBudget {
-    pub(crate) local_tokens: i32,
-    pub(crate) global_tokens: i32,
-    pub(crate) window_start: Instant,
-}
 
 pub struct Player {
     pub id: i32,
@@ -71,45 +58,14 @@ pub struct Player {
     spell_id: Option<i32>,
     spell_expected_timestamp: Option<i32>,
     rng: Rng,
-    drop_budget: DropBudget,
-    chat_budget: ChatBudget,
-}
-
-struct DropBudget {
-    remaining: i32,
-    window_start: Instant,
-}
-
-impl Default for DropBudget {
-    fn default() -> Self {
-        Self {
-            remaining: -1,
-            window_start: Instant::now(),
-        }
-    }
-}
-
-impl DropBudget {
-    fn try_consume(&mut self, now: Instant, budget: i32, window: Duration) -> bool {
-        if budget <= 0 {
-            return true;
-        }
-
-        if self.remaining < 0 || now.duration_since(self.window_start) >= window {
-            self.remaining = budget;
-            self.window_start = now;
-        }
-
-        if self.remaining > 0 {
-            self.remaining -= 1;
-            true
-        } else {
-            false
-        }
-    }
+    drop_budget: TickBudget,
+    local_chat_budget: TickBudget,
+    global_chat_budget: TickBudget,
 }
 
 mod account;
+mod budget;
+use budget::TickBudget;
 mod arena_die;
 mod cancel_trade;
 mod close;
@@ -164,14 +120,10 @@ impl Player {
             character_name = tracing::field::Empty,
             admin_level = tracing::field::Empty,
         );
-        let chat_budget = {
-            let settings = SETTINGS.load();
-            ChatBudget {
-                local_tokens: settings.chat.local_budget,
-                global_tokens: settings.chat.global_budget,
-                window_start: Instant::now(),
-            }
-        };
+        let settings = SETTINGS.load();
+        let drop_budget = TickBudget::new(settings.ground_items.drop_budget);
+        let local_chat_budget = TickBudget::new(settings.chat.local_budget);
+        let global_chat_budget = TickBudget::new(settings.chat.global_budget);
 
         Self {
             id,
@@ -215,8 +167,9 @@ impl Player {
             spell_id: None,
             spell_expected_timestamp: None,
             rng: new_seeded_rng(),
-            drop_budget: DropBudget::default(),
-            chat_budget,
+            drop_budget,
+            local_chat_budget,
+            global_chat_budget,
         }
     }
 
@@ -350,55 +303,6 @@ impl Player {
             Command::UpdateGuildTag(guild_tag) => {
                 self.guild_tag = guild_tag;
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::DropBudget;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn drop_budget_allows_initial_budget_then_refuses() {
-        let start = Instant::now();
-        let mut budget = DropBudget {
-            remaining: -1,
-            window_start: start,
-        };
-
-        for _ in 0..3 {
-            assert!(budget.try_consume(start, 3, Duration::from_secs(60)));
-        }
-        assert!(!budget.try_consume(start, 3, Duration::from_secs(60)));
-    }
-
-    #[test]
-    fn drop_budget_refills_after_window() {
-        let start = Instant::now();
-        let mut budget = DropBudget {
-            remaining: -1,
-            window_start: start,
-        };
-
-        assert!(budget.try_consume(start, 1, Duration::from_secs(60)));
-        assert!(!budget.try_consume(start, 1, Duration::from_secs(60)));
-
-        let refilled = start + Duration::from_secs(60);
-        assert!(budget.try_consume(refilled, 1, Duration::from_secs(60)));
-        assert!(!budget.try_consume(refilled, 1, Duration::from_secs(60)));
-    }
-
-    #[test]
-    fn drop_budget_zero_is_unlimited() {
-        let start = Instant::now();
-        let mut budget = DropBudget {
-            remaining: -1,
-            window_start: start,
-        };
-
-        for _ in 0..1000 {
-            assert!(budget.try_consume(start, 0, Duration::from_secs(60)));
         }
     }
 }

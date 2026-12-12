@@ -10,10 +10,7 @@ use eolib::protocol::{
 };
 use eolib::rng::Rng;
 use eoplus::Arg;
-use std::{
-    cmp,
-    time::{Duration, Instant},
-};
+use std::{cmp, time::Instant};
 
 use crate::{
     EXP_TABLE, FORMULAS, ITEM_DB, QUEST_DB, SETTINGS,
@@ -121,9 +118,11 @@ pub struct Character {
     pub captcha_open: bool,
     pub warp_suck_ticks: i32,
     pub ghost_walk_tokens: i32,
-    pub ghost_token_refill_at: Option<Instant>,
+    /// Seconds since the ghost-walk budget was last refilled.
+    pub ghost_token_ticks: i32,
     pub last_ghost_pass_at: Option<Instant>,
-    pub next_recover_at: Option<Instant>,
+    /// World ticks since the last HP/TP recovery, counted from entering the game.
+    pub recover_ticks: i32,
     pub auto_pickup_items: Vec<i32>,
 }
 
@@ -495,18 +494,8 @@ impl Character {
     }
 
     pub fn entered_map(&mut self) {
-        let now = Instant::now();
-        if self.ghost_token_refill_at.is_none() {
-            self.ghost_token_refill_at = Some(now);
-        }
         if self.last_ghost_pass_at.is_none() {
-            self.last_ghost_pass_at = Some(now);
-        }
-        if self.next_recover_at.is_none() {
-            let settings = SETTINGS.load();
-            let interval_ms =
-                settings.world.recover_rate.max(0) as u64 * settings.world.tick_rate.max(0) as u64;
-            self.next_recover_at = Some(now + Duration::from_millis(interval_ms));
+            self.last_ghost_pass_at = Some(Instant::now());
         }
 
         let mut quests_progressed = Vec::new();

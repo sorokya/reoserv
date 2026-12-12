@@ -1,8 +1,6 @@
-use crate::SETTINGS;
+use crate::{SETTINGS, world::ONE_SECOND};
 
 use super::World;
-
-const ONE_SECOND: i32 = 8;
 
 impl World {
     pub async fn tick(&mut self) {
@@ -54,8 +52,8 @@ impl World {
                 map.timed_cleanup();
                 map.timed_usage();
                 map.timed_profile_sync();
-                // Each player's own timer decides when their recovery is due.
-                map.recover_players();
+                // Each player's own counters, as the original's once-a-second pass.
+                map.timed_player_counters();
             }
 
             if self.item_spawn_ticks >= SETTINGS.load().world.chest_spawn_rate {

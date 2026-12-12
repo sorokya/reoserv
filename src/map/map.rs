@@ -503,7 +503,7 @@ impl Map {
 
             Command::RecoverNpcs => self.recover_npcs(),
 
-            Command::RecoverPlayers => self.recover_players(),
+            Command::TimedPlayerCounters => self.timed_player_counters(),
 
             Command::RemoveBoardPost {
                 player_id,

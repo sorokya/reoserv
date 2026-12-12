@@ -7,6 +7,19 @@ use super::Player;
 impl Player {
     #[tracing::instrument(name = "player_tick", skip_all, level = "debug")]
     pub async fn tick(&mut self) {
+        {
+            // The original refills these with the player's once-a-minute recovery.
+            let settings = SETTINGS.load();
+            self.local_chat_budget
+                .tick(settings.chat.local_budget, settings.chat.budget_window);
+            self.global_chat_budget
+                .tick(settings.chat.global_budget, settings.chat.budget_window);
+            self.drop_budget.tick(
+                settings.ground_items.drop_budget,
+                settings.ground_items.budget_window,
+            );
+        }
+
         self.ping_ticks += 1;
 
         if self.ping_ticks >= SETTINGS.load().server.ping_rate {

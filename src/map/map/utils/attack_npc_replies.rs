@@ -256,7 +256,12 @@ impl Map {
             });
         }
 
-        let drop = get_drop(&mut self.rng, killer_player_id, npc_id, &npc_coords);
+        let max_items = SETTINGS.load().map.max_items;
+        let drop = if max_items > 0 && self.items.len() >= max_items as usize {
+            None
+        } else {
+            get_drop(&mut self.rng, killer_player_id, npc_id, &npc_coords)
+        };
 
         let (drop_index, drop_item_id, drop_amount) = match drop {
             Some(drop) => {

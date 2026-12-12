@@ -934,7 +934,7 @@ fn default_map_door_close_rate() -> i32 {
     3
 }
 fn default_map_max_items() -> i32 {
-    250
+    1000
 }
 
 impl Default for Map {
@@ -943,6 +943,48 @@ impl Default for Map {
             quakes: default_map_quakes(),
             door_close_rate: default_map_door_close_rate(),
             max_items: default_map_max_items(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GroundItems {
+    #[serde(default = "default_ground_items_drop_budget")]
+    pub drop_budget: i32,
+    #[serde(default = "default_ground_items_budget_window")]
+    pub budget_window: i32,
+    #[serde(default = "default_ground_items_max_own_per_tile")]
+    pub max_own_per_tile: i32,
+    #[serde(default = "default_ground_items_refuse_on_protected_tile")]
+    pub refuse_on_protected_tile: bool,
+    #[serde(default = "default_ground_items_cleanup_oldest")]
+    pub cleanup_oldest: bool,
+}
+
+fn default_ground_items_drop_budget() -> i32 {
+    20
+}
+fn default_ground_items_budget_window() -> i32 {
+    60
+}
+fn default_ground_items_max_own_per_tile() -> i32 {
+    10
+}
+fn default_ground_items_refuse_on_protected_tile() -> bool {
+    true
+}
+fn default_ground_items_cleanup_oldest() -> bool {
+    false
+}
+
+impl Default for GroundItems {
+    fn default() -> Self {
+        Self {
+            drop_budget: default_ground_items_drop_budget(),
+            budget_window: default_ground_items_budget_window(),
+            max_own_per_tile: default_ground_items_max_own_per_tile(),
+            refuse_on_protected_tile: default_ground_items_refuse_on_protected_tile(),
+            cleanup_oldest: default_ground_items_cleanup_oldest(),
         }
     }
 }
@@ -1332,6 +1374,8 @@ pub struct Settings {
     pub chest: Chest,
     #[serde(default)]
     pub map: Map,
+    #[serde(default)]
+    pub ground_items: GroundItems,
     #[serde(default)]
     pub combat: Combat,
     #[serde(default)]

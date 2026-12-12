@@ -239,8 +239,28 @@ quakes = [
 # Number of seconds before a door is closed
 door_close_rate = 3
 
-# The maximum amount of items allowed on a map before old items are deleted
-max_items = 250
+# The maximum number of ground items a map will hold
+# 0 for no limit
+max_items = 1000
+
+[ground_items]
+
+# Number of items a player can drop before their drop budget is refilled
+# 0 for no limit
+drop_budget = 20
+
+# Seconds before a player's drop budget is refilled
+budget_window = 60
+
+# Maximum number of a player's own items allowed on a single tile
+# 0 for no limit
+max_own_per_tile = 10
+
+# Refuse to drop an item on a tile that holds another player's protected item
+refuse_on_protected_tile = true
+
+# Delete the oldest items once a map holds more than map.max_items
+cleanup_oldest = false
 
 [character]
 

@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PacketAction, PacketFamily, Version, server::GuildReplyServerPacket};
 use eolib::rng::Rng;
@@ -57,6 +59,41 @@ pub struct Player {
     timestamp: i32,
     spell_id: Option<i32>,
     rng: Rng,
+    drop_budget: DropBudget,
+}
+
+struct DropBudget {
+    remaining: i32,
+    window_start: Instant,
+}
+
+impl Default for DropBudget {
+    fn default() -> Self {
+        Self {
+            remaining: -1,
+            window_start: Instant::now(),
+        }
+    }
+}
+
+impl DropBudget {
+    fn try_consume(&mut self, now: Instant, budget: i32, window: Duration) -> bool {
+        if budget <= 0 {
+            return true;
+        }
+
+        if self.remaining < 0 || now.duration_since(self.window_start) >= window {
+            self.remaining = budget;
+            self.window_start = now;
+        }
+
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 mod account;
@@ -155,6 +192,7 @@ impl Player {
             timestamp: 0,
             spell_id: None,
             rng: new_seeded_rng(),
+            drop_budget: DropBudget::default(),
         }
     }
 
@@ -288,6 +326,55 @@ impl Player {
             Command::UpdateGuildTag(guild_tag) => {
                 self.guild_tag = guild_tag;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DropBudget;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn drop_budget_allows_initial_budget_then_refuses() {
+        let start = Instant::now();
+        let mut budget = DropBudget {
+            remaining: -1,
+            window_start: start,
+        };
+
+        for _ in 0..3 {
+            assert!(budget.try_consume(start, 3, Duration::from_secs(60)));
+        }
+        assert!(!budget.try_consume(start, 3, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn drop_budget_refills_after_window() {
+        let start = Instant::now();
+        let mut budget = DropBudget {
+            remaining: -1,
+            window_start: start,
+        };
+
+        assert!(budget.try_consume(start, 1, Duration::from_secs(60)));
+        assert!(!budget.try_consume(start, 1, Duration::from_secs(60)));
+
+        let refilled = start + Duration::from_secs(60);
+        assert!(budget.try_consume(refilled, 1, Duration::from_secs(60)));
+        assert!(!budget.try_consume(refilled, 1, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn drop_budget_zero_is_unlimited() {
+        let start = Instant::now();
+        let mut budget = DropBudget {
+            remaining: -1,
+            window_start: start,
+        };
+
+        for _ in 0..1000 {
+            assert!(budget.try_consume(start, 0, Duration::from_secs(60)));
         }
     }
 }

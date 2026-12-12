@@ -2,7 +2,7 @@ use std::cmp;
 
 use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
 
-use crate::{CLASS_DB, FORMULAS, ITEM_DB};
+use crate::{CLASS_DB, FORMULAS, ITEM_DB, formulas::elements::ELEMENT_COUNT};
 
 use super::Character;
 
@@ -30,6 +30,7 @@ impl Character {
         self.accuracy = 0;
         self.evasion = 0;
         self.armor = 0;
+        self.element_resistances = [0; ELEMENT_COUNT];
 
         let mut equip_hp = 0;
         let mut equip_tp = 0;
@@ -81,6 +82,13 @@ impl Character {
             self.adj_agility += item.agi;
             self.adj_constitution += item.con;
             self.adj_charisma += item.cha;
+
+            // The original adds each equipped item's element damage to the
+            // resistance slot of its element (Packets.cpp:8484-8850).
+            let element_slot = i32::from(item.element);
+            if element_slot >= 0 && (element_slot as usize) < ELEMENT_COUNT {
+                self.element_resistances[element_slot as usize] += item.element_damage;
+            }
         }
 
         let context: HashMapContext<DefaultNumericTypes> = match context_map! {

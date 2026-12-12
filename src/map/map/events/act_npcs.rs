@@ -16,7 +16,7 @@ use eolib::rng::Rng;
 use crate::{
     FORMULAS, NPC_DB, SETTINGS, TALK_DB,
     character::Character,
-    formulas::{CombatKind, DamageInput, calculate_damage},
+    formulas::{CombatKind, DamageInput, calculate_damage, elements},
     map::Npc,
     utils::{get_distance, get_next_coords, in_range},
 };
@@ -589,8 +589,21 @@ fn get_damage_amount(rng: &mut Rng, npc: &Npc, npc_data: &EnfRecord, character: 
         target_sitting: character.sit_state != SitState::Stand,
     };
 
+    let element_mult = elements::npc_mult_vs_player(
+        npc_data.element_weakness,
+        npc_data.element_weakness_damage,
+        &character.element_resistances,
+    );
+
     cmp::min(
-        calculate_damage(&formulas, CombatKind::Npc, &input, rng, critical),
+        calculate_damage(
+            &formulas,
+            CombatKind::Npc,
+            &input,
+            rng,
+            element_mult,
+            critical,
+        ),
         character.hp,
     )
 }

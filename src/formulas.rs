@@ -7,6 +7,8 @@ use evalexpr::{
 
 use crate::utils::rand_unit_float;
 
+pub mod elements;
+
 #[derive(Debug, Deserialize)]
 pub struct ClassFormulas {
     pub damage: String,
@@ -277,7 +279,13 @@ fn evaluate_hit_rate(formulas: &Formulas, kind: CombatKind, input: &DamageInput)
     }
 }
 
-fn evaluate_damage(formulas: &Formulas, input: &DamageInput, spread: f64, critical: bool) -> i32 {
+fn evaluate_damage(
+    formulas: &Formulas,
+    input: &DamageInput,
+    spread: f64,
+    element_mult: f64,
+    critical: bool,
+) -> i32 {
     let context = match build_context(input, spread) {
         Some(context) => context,
         None => return 0,
@@ -293,6 +301,10 @@ fn evaluate_damage(formulas: &Formulas, input: &DamageInput, spread: f64, critic
 
     // The original always deals at least one damage on a hit.
     damage = damage.max(1);
+
+    // The original multiplies the int damage by the element and truncates
+    // before applying the critical bonus.
+    damage = (element_mult * damage as f64) as i32;
 
     // A hit in the back (or, for npcs, a hit on a full hp npc) does half again.
     if critical {
@@ -311,13 +323,14 @@ pub fn calculate_damage_with_rolls(
     input: &DamageInput,
     spread: f64,
     hit_roll: f64,
+    element_mult: f64,
     critical: bool,
 ) -> i32 {
     if evaluate_hit_rate(formulas, kind, input) < hit_roll {
         return 0;
     }
 
-    evaluate_damage(formulas, input, spread, critical)
+    evaluate_damage(formulas, input, spread, element_mult, critical)
 }
 
 /// Rolls the hit and damage randoms with the supplied engine rng.
@@ -326,6 +339,7 @@ pub fn calculate_damage(
     kind: CombatKind,
     input: &DamageInput,
     rng: &mut Rng,
+    element_mult: f64,
     critical: bool,
 ) -> i32 {
     let hit_roll = rand_unit_float(rng);
@@ -335,7 +349,7 @@ pub fn calculate_damage(
     }
 
     let spread = roll_spread(rng, input.min_damage, input.max_damage);
-    evaluate_damage(formulas, input, spread, critical)
+    evaluate_damage(formulas, input, spread, element_mult, critical)
 }
 
 #[cfg(test)]
@@ -450,20 +464,98 @@ mod tests {
         // hit_curve(100, 100, 0.9) is 50, so 0.4 hits.
         // armor_pen(15, 100, 0.8) is 10; 10 * 10 * 0.01 + 5 = 6.
         assert_eq!(
-            calculate_damage_with_rolls(&formulas, CombatKind::Physical, &input, 5.0, 0.4, false),
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.4,
+                1.0,
+                false
+            ),
             6
         );
 
         // Crit is applied after the formula: 6 + 6 / 2 = 9.
         assert_eq!(
-            calculate_damage_with_rolls(&formulas, CombatKind::Physical, &input, 5.0, 0.4, true),
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.4,
+                1.0,
+                true
+            ),
             9
         );
 
         // A miss deals nothing.
         assert_eq!(
-            calculate_damage_with_rolls(&formulas, CombatKind::Physical, &input, 5.0, 0.6, false),
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.6,
+                1.0,
+                false
+            ),
             0
+        );
+    }
+
+    #[test]
+    fn element_multiplies_before_the_critical_bonus() {
+        let formulas = Formulas::default();
+        let input = DamageInput {
+            min_damage: 10,
+            max_damage: 20,
+            accuracy: 100,
+            target_evade: 100,
+            target_armor: 100,
+            target_sitting: false,
+        };
+
+        // The formula rolls 6. A 1.5 element multiplier makes 9, and the
+        // critical bonus is then applied to that: 9 + 9 / 2 = 13.
+        assert_eq!(
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.4,
+                1.5,
+                false
+            ),
+            9
+        );
+        assert_eq!(
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.4,
+                1.5,
+                true
+            ),
+            13
+        );
+
+        // The original truncates the multiplied int: 6 * 1.19 = 7.14 -> 7.
+        assert_eq!(
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                5.0,
+                0.4,
+                1.19,
+                false
+            ),
+            7
         );
     }
 
@@ -481,7 +573,15 @@ mod tests {
 
         // armor_pen(0, 0, 0.8) is 50; 50 * 1 * 0.01 + 0 = 0.5, rounded up to 1.
         assert_eq!(
-            calculate_damage_with_rolls(&formulas, CombatKind::Physical, &input, 0.0, 0.4, false),
+            calculate_damage_with_rolls(
+                &formulas,
+                CombatKind::Physical,
+                &input,
+                0.0,
+                0.4,
+                1.0,
+                false
+            ),
             1
         );
     }
@@ -499,7 +599,7 @@ mod tests {
         };
 
         assert_eq!(
-            calculate_damage_with_rolls(&formulas, CombatKind::Npc, &input, 0.0, 0.99, false),
+            calculate_damage_with_rolls(&formulas, CombatKind::Npc, &input, 0.0, 0.99, 1.0, false),
             9
         );
     }
@@ -517,9 +617,23 @@ mod tests {
         };
 
         let mut rng = Rng::new(1234);
-        let first = calculate_damage(&formulas, CombatKind::Physical, &input, &mut rng, false);
+        let first = calculate_damage(
+            &formulas,
+            CombatKind::Physical,
+            &input,
+            &mut rng,
+            1.0,
+            false,
+        );
         let mut rng = Rng::new(1234);
-        let second = calculate_damage(&formulas, CombatKind::Physical, &input, &mut rng, false);
+        let second = calculate_damage(
+            &formulas,
+            CombatKind::Physical,
+            &input,
+            &mut rng,
+            1.0,
+            false,
+        );
 
         assert_eq!(first, second);
     }

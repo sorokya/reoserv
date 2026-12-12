@@ -6,15 +6,16 @@ use eolib::protocol::{
         client::CharacterCreateClientPacket,
         server::{CharacterIcon, EquipmentPaperdoll, SitState},
     },
+    r#pub::{Element, ItemType},
 };
 use eolib::rng::Rng;
 use eoplus::Arg;
 use std::{cmp, time::Instant};
 
 use crate::{
-    EXP_TABLE, FORMULAS, QUEST_DB, SETTINGS,
+    EXP_TABLE, FORMULAS, ITEM_DB, QUEST_DB, SETTINGS,
     db::DbHandle,
-    formulas::{CombatKind, DamageInput, calculate_damage},
+    formulas::{CombatKind, DamageInput, calculate_damage, elements::ELEMENT_COUNT},
     player::PlayerHandle,
 };
 
@@ -102,6 +103,7 @@ pub struct Character {
     pub accuracy: i32,
     pub evasion: i32,
     pub armor: i32,
+    pub element_resistances: [i32; ELEMENT_COUNT],
     pub map_id: i32,
     pub coords: Coords,
     pub direction: Direction,
@@ -180,12 +182,14 @@ impl Character {
         amount
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn damage(
         &mut self,
         rng: &mut Rng,
         min_damage: i32,
         max_damage: i32,
         accuracy: i32,
+        element_mult: f64,
         critical: bool,
         kind: CombatKind,
     ) -> i32 {
@@ -198,11 +202,25 @@ impl Character {
             target_sitting: false,
         };
 
-        let damage = calculate_damage(&FORMULAS.load(), kind, &input, rng, critical);
+        let damage = calculate_damage(&FORMULAS.load(), kind, &input, rng, element_mult, critical);
 
         self.hp -= cmp::min(damage, self.hp);
 
         damage
+    }
+
+    /// The element of the equipped weapon, as the original's
+    /// `ItemValues::GetElement` returns it (Itemvalues.cpp:217-228).
+    pub fn weapon_element(&self) -> Element {
+        if self.equipment.weapon <= 0 {
+            return Element::None;
+        }
+
+        let item_db = ITEM_DB.load();
+        match item_db.items.get(self.equipment.weapon as usize - 1) {
+            Some(item) if item.r#type == ItemType::Weapon => item.element,
+            _ => Element::None,
+        }
     }
 
     pub fn get_weight(&self) -> Weight {

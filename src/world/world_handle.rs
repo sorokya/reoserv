@@ -10,9 +10,14 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use crate::{character::Character, map::MapHandle, player::PlayerHandle, utils::REQUEST_TIMEOUT};
+use crate::{
+    character::Character,
+    map::MapHandle,
+    player::{ClientState, PartyRequest, PlayerHandle},
+    utils::REQUEST_TIMEOUT,
+};
 
-use super::{Command, Party, world::World};
+use super::{Command, Party, PlayerProfile, world::World};
 
 #[derive(Debug, Clone)]
 pub struct WorldHandle {
@@ -448,6 +453,22 @@ impl WorldHandle {
             property,
             value,
         });
+    }
+
+    pub fn set_player_state(&self, player_id: i32, state: ClientState) {
+        let _ = self.tx.send(Command::SetPlayerState { player_id, state });
+    }
+
+    pub fn set_player_party_request(&self, player_id: i32, request: PartyRequest) {
+        let _ = self
+            .tx
+            .send(Command::SetPlayerPartyRequest { player_id, request });
+    }
+
+    pub fn update_player_profile(&self, player_id: i32, profile: PlayerProfile) {
+        let _ = self
+            .tx
+            .send(Command::UpdatePlayerProfile { player_id, profile });
     }
 
     pub fn show_captcha(&self, victim_name: String, experience: i32) {

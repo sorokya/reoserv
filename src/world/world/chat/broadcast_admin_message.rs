@@ -9,7 +9,7 @@ use eolib::{
 use super::super::World;
 
 impl World {
-    pub async fn broadcast_admin_message(&self, name: &str, message: &str) {
+    pub fn broadcast_admin_message(&self, name: &str, message: &str) {
         let packet = TalkAdminServerPacket {
             player_name: name.to_string(),
             message: message.to_string(),
@@ -22,12 +22,14 @@ impl World {
         }
 
         let buf = writer.to_byte_array();
-        for player in self.players.values() {
-            if let Ok(character) = player.get_character().await
-                && character.name != name
-                && i32::from(character.admin_level) >= i32::from(AdminLevel::Guardian)
+        for entry in self.players.values() {
+            if let Some(profile) = &entry.profile
+                && profile.name != name
+                && i32::from(profile.admin_level) >= i32::from(AdminLevel::Guardian)
             {
-                player.send_buf(PacketAction::Admin, PacketFamily::Talk, buf.clone());
+                entry
+                    .handle
+                    .send_buf(PacketAction::Admin, PacketFamily::Talk, buf.clone());
             }
         }
     }

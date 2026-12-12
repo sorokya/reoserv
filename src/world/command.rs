@@ -2,9 +2,13 @@ use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PartyRequestType, server::PartyExpShare};
 use tokio::sync::oneshot;
 
-use crate::{character::Character, map::MapHandle, player::PlayerHandle};
+use crate::{
+    character::Character,
+    map::MapHandle,
+    player::{ClientState, PartyRequest, PlayerHandle},
+};
 
-use super::{Party, WorldHandle};
+use super::{Party, PlayerProfile, WorldHandle};
 
 #[derive(Debug)]
 pub enum Command {
@@ -195,6 +199,18 @@ pub enum Command {
         to: String,
         message: String,
     },
+    SetPlayerState {
+        player_id: i32,
+        state: ClientState,
+    },
+    SetPlayerPartyRequest {
+        player_id: i32,
+        request: PartyRequest,
+    },
+    UpdatePlayerProfile {
+        player_id: i32,
+        profile: PlayerProfile,
+    },
     SetCharacterProperty {
         name: String,
         property: String,
@@ -275,6 +291,9 @@ impl Command {
             Command::Save => "Save",
             Command::SendAdminMessage { .. } => "SendAdminMessage",
             Command::SendPrivateMessage { .. } => "SendPrivateMessage",
+            Command::SetPlayerState { .. } => "SetPlayerState",
+            Command::SetPlayerPartyRequest { .. } => "SetPlayerPartyRequest",
+            Command::UpdatePlayerProfile { .. } => "UpdatePlayerProfile",
             Command::SetCharacterProperty { .. } => "SetCharacterProperty",
             Command::ShowCaptcha { .. } => "ShowCaptcha",
             Command::Shutdown { .. } => "Shutdown",

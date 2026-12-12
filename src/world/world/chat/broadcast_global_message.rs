@@ -8,10 +8,9 @@ use crate::{LANG, player::ClientState};
 use super::super::World;
 
 impl World {
-    // TODO: make this sync
-    pub async fn broadcast_global_message(&self, player_id: i32, name: &str, message: &str) {
+    pub fn broadcast_global_message(&self, player_id: i32, name: &str, message: &str) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player,
+            Some(entry) => &entry.handle,
             None => return,
         };
 
@@ -40,25 +39,11 @@ impl World {
         }
 
         let buf = writer.to_byte_array();
-        for player in self.players.values() {
-            let state = match player.get_state().await {
-                Ok(state) => state,
-                Err(e) => {
-                    tracing::error!("Failed to get state: {}", e);
-                    continue;
-                }
-            };
-
-            let other_player_id = match player.get_player_id().await {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::error!("Failed to get player_id: {}", e);
-                    continue;
-                }
-            };
-
-            if state == ClientState::InGame && player_id != other_player_id {
-                player.send_buf(PacketAction::Msg, PacketFamily::Talk, buf.clone());
+        for (other_player_id, entry) in self.players.iter() {
+            if entry.state == ClientState::InGame && player_id != *other_player_id {
+                entry
+                    .handle
+                    .send_buf(PacketAction::Msg, PacketFamily::Talk, buf.clone());
             }
         }
     }

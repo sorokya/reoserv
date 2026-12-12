@@ -7,9 +7,7 @@ use super::super::World;
 impl World {
     pub fn free_player(&mut self, victim_name: String) {
         let mut player_online = false;
-        if let Some(player_id) = self.characters.get(&victim_name)
-            && let Some(player) = self.players.get(player_id)
-        {
+        if let Some(player) = self.players.handle_by_name(&victim_name) {
             player_online = true;
             player.request_warp(
                 SETTINGS.load().jail.free_map,

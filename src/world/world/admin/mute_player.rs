@@ -8,12 +8,7 @@ impl World {
     // TODO: Server side mute?
     // https://github.com/sorokya/reoserv/issues/187
     pub fn mute_player(&mut self, victim_name: String, admin_name: String) {
-        let player_id = match self.characters.get(&victim_name) {
-            Some(player_id) => player_id,
-            None => return,
-        };
-
-        let player = match self.players.get(player_id) {
+        let player = match self.players.handle_by_name(&victim_name) {
             Some(player) => player,
             None => return,
         };

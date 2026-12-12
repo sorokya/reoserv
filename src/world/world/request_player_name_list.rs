@@ -11,37 +11,27 @@ use super::World;
 impl World {
     pub fn request_player_name_list(&self, player_id: i32) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player.clone(),
+            Some(entry) => &entry.handle,
             None => return,
         };
 
-        let online_players = self.players.clone();
+        let mut players = Vec::with_capacity(self.players.len());
 
-        tokio::spawn(async move {
-            let mut players = Vec::with_capacity(online_players.len());
-
-            for (_, online_player) in online_players {
-                let character = match online_player.get_character().await {
-                    Ok(character) => character,
-                    Err(e) => {
-                        tracing::error!("Error getting character: {}", e);
-                        continue;
-                    }
-                };
-
-                players.push(character.name.clone());
+        for entry in self.players.values() {
+            if let Some(profile) = &entry.profile {
+                players.push(profile.name.clone());
             }
+        }
 
-            let packet = InitInitServerPacket {
-                reply_code: InitReply::PlayersListFriends,
-                reply_code_data: Some(InitInitServerPacketReplyCodeData::PlayersListFriends(
-                    InitInitServerPacketReplyCodeDataPlayersListFriends {
-                        players_list: PlayersListFriends { players },
-                    },
-                )),
-            };
+        let packet = InitInitServerPacket {
+            reply_code: InitReply::PlayersListFriends,
+            reply_code_data: Some(InitInitServerPacketReplyCodeData::PlayersListFriends(
+                InitInitServerPacketReplyCodeDataPlayersListFriends {
+                    players_list: PlayersListFriends { players },
+                },
+            )),
+        };
 
-            player.send(PacketAction::Init, PacketFamily::Init, &packet);
-        });
+        player.send(PacketAction::Init, PacketFamily::Init, &packet);
     }
 }

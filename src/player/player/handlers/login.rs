@@ -239,7 +239,7 @@ impl Player {
         self.account_id = account_id;
         self.record_action(Action::AccountLoggedIn);
         self.world.add_logged_in_account(account_id);
-        self.state = ClientState::LoggedIn;
+        self.set_state(ClientState::LoggedIn);
 
         if is_deep(&self.version) {
             let _ = self

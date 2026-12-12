@@ -8,11 +8,11 @@ use super::World;
 impl World {
     pub fn find_player(&self, player_id: i32, name: String) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player,
+            Some(entry) => &entry.handle,
             None => return,
         };
 
-        if self.characters.contains_key(&name) {
+        if self.players.has_character(&name) {
             player.send(
                 PacketAction::Net242,
                 PacketFamily::Players,

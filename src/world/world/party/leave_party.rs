@@ -11,7 +11,7 @@ use super::super::World;
 impl World {
     pub fn leave_party(&mut self, player_id: i32) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player,
+            Some(entry) => &entry.handle,
             None => return,
         };
 
@@ -49,7 +49,9 @@ impl World {
                 None => continue,
             };
 
-            member.send_buf(PacketAction::Remove, PacketFamily::Party, buf.clone());
+            member
+                .handle
+                .send_buf(PacketAction::Remove, PacketFamily::Party, buf.clone());
         }
     }
 }

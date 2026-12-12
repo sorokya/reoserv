@@ -25,8 +25,8 @@ impl World {
         self.drain_ticks += 1;
 
         if self.second_ticks >= ONE_SECOND {
-            for player in self.players.values() {
-                player.tick();
+            for entry in self.players.values() {
+                entry.handle.tick();
             }
         }
 
@@ -55,6 +55,7 @@ impl World {
                 map.timed_ghost();
                 map.timed_cleanup();
                 map.timed_usage();
+                map.timed_profile_sync();
             }
 
             if self.item_spawn_ticks >= SETTINGS.load().world.chest_spawn_rate {

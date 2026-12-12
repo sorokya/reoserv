@@ -28,7 +28,9 @@ impl World {
                     None => continue,
                 };
 
-                member.send_buf(PacketAction::Agree, PacketFamily::Party, buf.clone());
+                member
+                    .handle
+                    .send_buf(PacketAction::Agree, PacketFamily::Party, buf.clone());
             }
         }
     }

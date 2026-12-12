@@ -22,8 +22,10 @@ impl World {
         }
 
         let buf = writer.to_byte_array();
-        let sends = self.players.values().map(|player| {
-            player.send_buf_await(PacketAction::Close, PacketFamily::Message, buf.clone())
+        let sends = self.players.values().map(|entry| {
+            entry
+                .handle
+                .send_buf_await(PacketAction::Close, PacketFamily::Message, buf.clone())
         });
         let results = futures::future::join_all(sends).await;
         for result in results {

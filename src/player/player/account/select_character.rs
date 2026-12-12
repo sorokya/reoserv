@@ -124,7 +124,7 @@ impl Player {
 
         self.record_character(&character);
         self.character = Some(character);
-        self.state = ClientState::EnteringGame;
+        self.set_state(ClientState::EnteringGame);
 
         let _ = self
             .bus

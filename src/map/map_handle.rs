@@ -908,6 +908,10 @@ impl MapHandle {
         let _ = self.tx.send(Command::TimedUsage);
     }
 
+    pub fn timed_profile_sync(&self) {
+        let _ = self.tx.send(Command::TimedProfileSync);
+    }
+
     pub fn toggle_hidden(&self, player_id: i32) {
         let _ = self.tx.send(Command::ToggleHidden { player_id });
     }

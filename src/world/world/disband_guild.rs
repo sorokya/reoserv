@@ -11,15 +11,17 @@ impl World {
 
         let online_players = online_guild_player_ids
             .iter()
-            .filter_map(|id| self.players.get(id))
-            .map(|player| player.to_owned())
+            .filter_map(|id| {
+                self.players
+                    .get(id)
+                    .map(|entry| (*id, entry.handle.clone()))
+            })
             .collect::<Vec<_>>();
 
         let db = self.db.clone();
 
         tokio::spawn(async move {
-            for (index, player) in online_players.iter().enumerate() {
-                let player_id = online_guild_player_ids[index];
+            for (player_id, player) in online_players.iter() {
                 let map = match player.get_map().await {
                     Ok(map) => map,
                     Err(e) => {
@@ -28,7 +30,7 @@ impl World {
                     }
                 };
 
-                map.kick_from_guild(player_id);
+                map.kick_from_guild(*player_id);
             }
 
             if let Err(e) = db

@@ -49,7 +49,7 @@ impl Player {
         };
 
         self.map = Some(map.clone());
-        self.state = ClientState::InGame;
+        self.set_state(ClientState::InGame);
 
         let items = character.items.clone();
         let spells = character.spells.clone();

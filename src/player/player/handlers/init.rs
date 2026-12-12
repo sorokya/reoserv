@@ -156,7 +156,7 @@ impl Player {
 
         self.bus.client_enryption_multiple = generate_swap_multiple();
         self.bus.server_enryption_multiple = generate_swap_multiple();
-        self.state = ClientState::Initialized;
+        self.set_state(ClientState::Initialized);
 
         let _ = self
             .bus

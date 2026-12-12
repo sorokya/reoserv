@@ -4,12 +4,7 @@ use super::super::World;
 
 impl World {
     pub fn kick_player(&mut self, victim_name: String, admin_name: String, silent: bool) {
-        let player_id = match self.characters.get(&victim_name) {
-            Some(player_id) => player_id,
-            None => return,
-        };
-
-        let player = match self.players.get(player_id) {
+        let player = match self.players.handle_by_name(&victim_name) {
             Some(player) => player,
             None => return,
         };

@@ -459,7 +459,13 @@ impl Map {
 }
 
 fn can_attack(character: &Character) -> bool {
-    if SETTINGS.load().combat.enforce_weight && character.weight > character.max_weight {
+    let settings = SETTINGS.load();
+
+    if settings.items.soft_weight_cap {
+        if is_over_soft_weight_limit(character.weight, character.max_weight) {
+            return false;
+        }
+    } else if settings.combat.enforce_weight && character.weight > character.max_weight {
         return false;
     }
 
@@ -502,6 +508,12 @@ fn can_attack(character: &Character) -> bool {
         .is_some_and(|data| data.subtype == ItemSubtype::Arrows)
 }
 
+// The original allows a couple of weight points over the maximum before an
+// attack is refused (weight_max + 2 < weight_current).
+pub(super) fn is_over_soft_weight_limit(weight: i32, max_weight: i32) -> bool {
+    weight > max_weight + 2
+}
+
 fn get_weapon_range(character: &Character) -> i32 {
     let weapon = character.equipment.weapon;
     if weapon == 0 {
@@ -539,7 +551,14 @@ fn weapon_range_for_graphic(graphic_id: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::weapon_range_for_graphic;
+    use super::{is_over_soft_weight_limit, weapon_range_for_graphic};
+
+    #[test]
+    fn soft_weight_limit_allows_two_points_over() {
+        assert!(!is_over_soft_weight_limit(102, 100));
+        assert!(is_over_soft_weight_limit(103, 100));
+        assert!(!is_over_soft_weight_limit(100, 100));
+    }
 
     #[test]
     fn bows_crossbows_guns_and_scav_bows_reach_six() {

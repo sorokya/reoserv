@@ -1,5 +1,3 @@
-use std::cmp;
-
 use eolib::protocol::{
     Coords,
     map::MapTileSpec,
@@ -46,10 +44,8 @@ impl Map {
             return;
         }
 
-        let amount = cmp::min(character.can_hold(item_id, amount), amount);
-        if amount == 0 {
-            return;
-        }
+        // The original takes the whole stack out of the locker (the client
+        // withdraws the full stack, not a chosen amount).
 
         let character = match self.characters.get_mut(&player_id) {
             Some(character) => character,

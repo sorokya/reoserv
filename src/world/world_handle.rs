@@ -12,6 +12,7 @@ use tokio::time::timeout;
 
 use crate::{
     character::Character,
+    deep::DialogLine,
     map::MapHandle,
     player::{ClientState, PartyRequest, PlayerHandle},
     utils::REQUEST_TIMEOUT,
@@ -126,24 +127,22 @@ impl WorldHandle {
         });
     }
 
-    pub fn broadcast_admin_message(&self, name: String, message: String) {
+    pub fn broadcast_admin_message_from_player(&self, player_id: i32, message: String) {
         let _ = self
             .tx
-            .send(Command::BroadcastAdminMessage { name, message });
+            .send(Command::BroadcastAdminMessageFromPlayer { player_id, message });
     }
 
-    pub fn broadcast_announcement(&self, name: String, message: String) {
+    pub fn broadcast_announcement_from_player(&self, player_id: i32, message: String) {
         let _ = self
             .tx
-            .send(Command::BroadcastAnnouncement { name, message });
+            .send(Command::BroadcastAnnouncementFromPlayer { player_id, message });
     }
 
-    pub fn broadcast_global_message(&self, player_id: i32, name: String, message: String) {
-        let _ = self.tx.send(Command::BroadcastGlobalMessage {
-            player_id,
-            name,
-            message,
-        });
+    pub fn broadcast_global_message_from_player(&self, player_id: i32, message: String) {
+        let _ = self
+            .tx
+            .send(Command::BroadcastGlobalMessageFromPlayer { player_id, message });
     }
 
     pub fn broadcast_party_message(&self, player_id: i32, message: String) {
@@ -152,19 +151,10 @@ impl WorldHandle {
             .send(Command::BroadcastPartyMessage { player_id, message });
     }
 
-    pub fn broadcast_guild_message(
-        &self,
-        player_id: Option<i32>,
-        guild_tag: String,
-        name: String,
-        message: String,
-    ) {
-        let _ = self.tx.send(Command::BroadcastGuildMessage {
-            player_id,
-            guild_tag,
-            name,
-            message,
-        });
+    pub fn broadcast_guild_message_from_player(&self, player_id: i32, message: String) {
+        let _ = self
+            .tx
+            .send(Command::BroadcastGuildMessageFromPlayer { player_id, message });
     }
 
     pub fn disband_guild(&self, guild_tag: String) {
@@ -437,6 +427,12 @@ impl WorldHandle {
         let _ = self
             .tx
             .send(Command::SendAdminMessage { player_id, message });
+    }
+
+    pub fn send_admin_interact_lines(&self, player_id: i32, lines: Vec<DialogLine>) {
+        let _ = self
+            .tx
+            .send(Command::SendAdminInteractLines { player_id, lines });
     }
 
     pub fn send_private_message(&self, player_id: i32, to: String, message: String) {

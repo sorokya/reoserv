@@ -40,6 +40,14 @@ impl PlayerProfile {
         }
     }
 
+    /// Returns true when the player's admin level is at least `level`.
+    ///
+    /// This is the same numeric comparison the old character-based checks used
+    /// (`i32::from(admin_level) >= i32::from(level)`).
+    pub fn has_admin_level_at_least(&self, level: AdminLevel) -> bool {
+        i32::from(self.admin_level) >= i32::from(level)
+    }
+
     pub fn get_hp_percentage(&self) -> i32 {
         if self.max_hp == 0 {
             return 0;
@@ -293,6 +301,21 @@ mod tests {
         assert_eq!(directory.player_id_by_name("alice"), Some(1));
         assert!(directory.handle_by_name("alice").is_some());
         assert_eq!(directory.character_count(), 1);
+    }
+
+    #[test]
+    fn profile_admin_level_check_is_inclusive() {
+        let mut raw = character(42, "alice", 80);
+        raw.admin_level = AdminLevel::Guardian;
+        let guardian = PlayerProfile::from_character(&raw, 5);
+
+        assert!(guardian.has_admin_level_at_least(AdminLevel::Player));
+        assert!(guardian.has_admin_level_at_least(AdminLevel::Guardian));
+        assert!(!guardian.has_admin_level_at_least(AdminLevel::GameMaster));
+
+        let player_profile = PlayerProfile::from_character(&character(43, "bob", 80), 5);
+        assert!(player_profile.has_admin_level_at_least(AdminLevel::Player));
+        assert!(!player_profile.has_admin_level_at_least(AdminLevel::Guardian));
     }
 
     #[test]

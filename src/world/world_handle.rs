@@ -106,6 +106,14 @@ impl WorldHandle {
             .map_err(|_| "Failed to add connection. Channel closed".to_string())
     }
 
+    /// Fire-and-forget: block an IP for sending malformed traffic. Callers in the
+    /// player actor must not wait on the world.
+    pub fn block_ip_for_malformed_packet(&self, ip: &str) {
+        let _ = self
+            .tx
+            .send(Command::BlockIpForMalformedPacket { ip: ip.to_string() });
+    }
+
     pub fn add_player(&self, player_id: i32, player: PlayerHandle) -> Result<(), String> {
         self.tx
             .send(Command::AddPlayer { player_id, player })
@@ -240,6 +248,18 @@ impl WorldHandle {
             .await
             .map_err(|_| "Timed out waiting for IP last connect".to_string())?
             .map_err(|_| "Failed to get IP last connect. Channel closed".to_string())
+    }
+
+    pub async fn is_ip_blocked(&self, ip: &str) -> Result<bool, String> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Command::IsIpBlocked {
+            ip: ip.to_string(),
+            respond_to: tx,
+        });
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP block check".to_string())?
+            .map_err(|_| "Failed to check if IP is blocked. Channel closed".to_string())
     }
 
     pub async fn get_start_time(&self) -> Result<i64, String> {

@@ -18,6 +18,8 @@ pub struct Server {
     pub max_connections_per_ip: i32,
     #[serde(default = "default_server_ip_reconnect_limit")]
     pub ip_reconnect_limit: i32,
+    #[serde(default = "default_server_malformed_packet_block")]
+    pub malformed_packet_block: i32,
     #[serde(default = "default_server_hangup_delay")]
     pub hangup_delay: i32,
     #[serde(default = "default_server_max_login_attempts")]
@@ -62,7 +64,10 @@ fn default_server_max_connections_per_ip() -> i32 {
     3
 }
 fn default_server_ip_reconnect_limit() -> i32 {
-    10
+    12
+}
+fn default_server_malformed_packet_block() -> i32 {
+    30
 }
 fn default_server_hangup_delay() -> i32 {
     10
@@ -106,6 +111,7 @@ impl Default for Server {
             max_packet_length: default_server_max_packet_length(),
             max_connections_per_ip: default_server_max_connections_per_ip(),
             ip_reconnect_limit: default_server_ip_reconnect_limit(),
+            malformed_packet_block: default_server_malformed_packet_block(),
             hangup_delay: default_server_hangup_delay(),
             max_login_attempts: default_server_max_login_attempts(),
             ping_rate: default_server_ping_rate(),

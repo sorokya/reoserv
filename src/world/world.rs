@@ -1,4 +1,6 @@
-use crate::{character_saver::CharacterSaverHandle, connection_log::ConnectionLog, map::MapHandle};
+use crate::{
+    SETTINGS, character_saver::CharacterSaverHandle, connection_log::ConnectionLog, map::MapHandle,
+};
 
 use super::{Command, Party, PlayerDirectory, PlayerIdAllocator, load_maps::load_maps};
 use chrono::Utc;
@@ -102,7 +104,18 @@ impl World {
 
             Command::AddConnection { ip, respond_to } => {
                 self.connection_log.add_connection(&ip);
+                let settings = SETTINGS.load();
+                let retention = i64::from(settings.server.ip_reconnect_limit)
+                    .max(i64::from(settings.server.malformed_packet_block));
+                self.connection_log.prune_expired(Utc::now(), retention);
                 let _ = respond_to.send(());
+            }
+
+            Command::BlockIpForMalformedPacket { ip } => {
+                let seconds = SETTINGS.load().server.malformed_packet_block;
+                if seconds > 0 {
+                    self.connection_log.block_malformed(&ip, i64::from(seconds));
+                }
             }
 
             Command::AddLoggedInAccount { account_id } => {
@@ -194,6 +207,10 @@ impl World {
 
             Command::GetIpLastConnect { ip, respond_to } => {
                 let _ = respond_to.send(self.connection_log.get_last_connect(&ip));
+            }
+
+            Command::IsIpBlocked { ip, respond_to } => {
+                let _ = respond_to.send(self.connection_log.is_blocked(&ip));
             }
 
             Command::GetPlayer {

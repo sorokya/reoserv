@@ -108,12 +108,16 @@ fn load_pub() -> Result<InnFile, Box<dyn std::error::Error>> {
             record.alternate_spawn_y = reader.get_char();
 
             let num_questions = reader.get_char();
-            for i in 0..cmp::min(num_questions as usize, 3) {
+            for question_record in record
+                .questions
+                .iter_mut()
+                .take(cmp::min(num_questions as usize, 3))
+            {
                 let question_length = reader.get_char();
                 let question = reader.get_fixed_string(question_length as usize);
                 let answer_length = reader.get_char();
                 let answer = reader.get_fixed_string(answer_length as usize);
-                record.questions[i] = InnQuestionRecord { question, answer };
+                *question_record = InnQuestionRecord { question, answer };
             }
             eif.inns.push(record);
         }

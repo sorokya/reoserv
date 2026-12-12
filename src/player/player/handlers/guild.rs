@@ -944,9 +944,8 @@ impl Player {
 
             let mut packet = GuildReportServerPacket::default();
 
-            for i in 0..9 {
-                packet.ranks[i] =
-                    format!("{:<4}", ranks.get(i).unwrap_or(&"".to_string()).to_owned());
+            for (index, rank) in packet.ranks.iter_mut().enumerate() {
+                *rank = format!("{:<4}", ranks.get(index).cloned().unwrap_or_default());
             }
 
             packet.staff = staff;

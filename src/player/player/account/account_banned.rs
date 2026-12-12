@@ -29,9 +29,5 @@ pub async fn account_banned(db: &DbHandle, name: &str) -> anyhow::Result<bool> {
     let expires_at = created_at + Duration::from_mins(duration as u64);
     let diff = expires_at - now;
     let remaining = diff.num_minutes();
-    if remaining <= 0 {
-        return Ok(false);
-    }
-
-    Ok(true)
+    Ok(remaining > 0)
 }

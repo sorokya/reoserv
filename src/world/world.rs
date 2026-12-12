@@ -1,5 +1,6 @@
 use crate::{
-    connection_log::ConnectionLog, errors::DataNotFoundError, map::MapHandle, player::PlayerHandle,
+    character_saver::CharacterSaverHandle, connection_log::ConnectionLog,
+    errors::DataNotFoundError, map::MapHandle, player::PlayerHandle,
 };
 
 use super::{Command, Party, load_maps::load_maps};
@@ -11,7 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::{Notify, mpsc::UnboundedReceiver};
 
 #[derive(Debug)]
 pub struct World {
@@ -22,6 +23,7 @@ pub struct World {
     characters: HashMap<String, i32>,
     guilds: HashMap<String, Vec<i32>>,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     maps: Option<HashMap<i32, MapHandle>>,
     parties: Vec<Party>,
     npc_act_ticks: i32,
@@ -37,6 +39,8 @@ pub struct World {
     connection_log: ConnectionLog,
     start_time: i64,
     tick_pending: Arc<AtomicBool>,
+    save_in_progress: Arc<AtomicBool>,
+    save_finished: Arc<Notify>,
 }
 
 mod add_player;
@@ -59,11 +63,13 @@ impl World {
     pub fn new(
         rx: UnboundedReceiver<Command>,
         db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
         tick_pending: Arc<AtomicBool>,
     ) -> Self {
         Self {
             rx,
             db,
+            saver,
             players: HashMap::new(),
             accounts: Vec::new(),
             pending_logins: Vec::new(),
@@ -84,6 +90,8 @@ impl World {
             connection_log: ConnectionLog::new(),
             start_time: Utc::now().timestamp(),
             tick_pending,
+            save_in_progress: Arc::new(AtomicBool::new(false)),
+            save_finished: Arc::new(Notify::new()),
         }
     }
 
@@ -269,7 +277,7 @@ impl World {
             }
 
             Command::LoadMapFiles { world, respond_to } => {
-                match load_maps(self.db.to_owned(), world).await {
+                match load_maps(self.db.to_owned(), self.saver.clone(), world).await {
                     Ok(maps) => {
                         self.maps = Some(maps);
                         let _ = respond_to.send(());
@@ -313,7 +321,7 @@ impl World {
 
             Command::ReloadMap { map_id } => self.reload_map(map_id).await,
 
-            Command::Save => self.save_async().await,
+            Command::Save => self.save_async(),
 
             Command::SendAdminMessage { player_id, message } => {
                 self.send_admin_message(player_id, message).await

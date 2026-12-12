@@ -41,6 +41,7 @@ pub use equip_result::EquipResult;
 mod to_map_info;
 mod unequip;
 mod update;
+pub use update::SaveCharactersTransaction;
 
 #[derive(Debug, Clone, Default)]
 pub struct Character {

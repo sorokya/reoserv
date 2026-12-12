@@ -22,6 +22,7 @@ use once_cell::sync::Lazy;
 mod utils;
 mod arenas;
 mod character;
+mod character_saver;
 mod config_watcher;
 mod db;
 mod deep;
@@ -190,7 +191,8 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Skills: {}", spell_db.skills.len());
     tracing::info!("Quests: {}", quest_db.len());
 
-    let world = WorldHandle::new(db.clone());
+    let saver = character_saver::CharacterSaverHandle::new(db.clone());
+    let world = WorldHandle::new(db.clone(), saver.clone());
     {
         let world = world.clone();
         if let Err(e) = world.load_maps().await {
@@ -268,6 +270,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut server_world = world.clone();
     let server_db = db.clone();
+    let server_saver = saver.clone();
     tokio::spawn(async move {
         while server_world.is_alive {
             let (socket, addr) = match tcp_listener.accept().await {
@@ -356,6 +359,7 @@ async fn main() -> anyhow::Result<()> {
                 now,
                 server_world.clone(),
                 server_db.clone(),
+                server_saver.clone(),
             );
             let player_handle = player.clone();
             if let Err(e) = server_world.add_player(player_id, player).await {
@@ -386,6 +390,7 @@ async fn main() -> anyhow::Result<()> {
 
     if let Some(websocket_listener) = websocket_listener {
         let mut websocket_world = world.clone();
+        let websocket_saver = saver.clone();
         tokio::spawn(async move {
             while websocket_world.is_alive {
                 let (socket, addr) = match websocket_listener.accept().await {
@@ -482,6 +487,7 @@ async fn main() -> anyhow::Result<()> {
                     now,
                     websocket_world.clone(),
                     db.clone(),
+                    websocket_saver.clone(),
                 );
                 let player_handle = player.clone();
                 if let Err(e) = websocket_world.add_player(player_id, player).await {

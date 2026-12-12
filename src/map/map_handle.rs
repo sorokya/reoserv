@@ -36,11 +36,12 @@ impl MapHandle {
         id: i32,
         file_size: i32,
         db: crate::db::DbHandle,
+        saver: crate::character_saver::CharacterSaverHandle,
         file: Emf,
         world: WorldHandle,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let map = Map::new(id, file_size, file, db, world, rx);
+        let map = Map::new(id, file_size, file, db, saver, world, rx);
         tokio::spawn(run_map(map));
 
         Self { tx }

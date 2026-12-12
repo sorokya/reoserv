@@ -1,39 +1,28 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDateTime, TimeZone, Utc};
 use eolib::protocol::{Coords, Direction};
+use tokio::sync::oneshot;
 
-use crate::map::{Item, chest::ChestItem, npc::NpcOpponent};
+use crate::{
+    character_saver::CharacterSnapshot,
+    map::{Item, chest::ChestItem, npc::NpcOpponent},
+};
 
 use super::super::Map;
 
 impl Map {
-    pub async fn save(&mut self) {
-        for character in self.characters.values_mut() {
-            if let Err(e) = character.save(&self.db).await {
-                tracing::error!("Failed to update character: {}", e);
-                continue;
-            }
-        }
+    pub fn save(&mut self, respond_to: oneshot::Sender<()>) {
+        let snapshots = self
+            .characters
+            .values()
+            .cloned()
+            .map(CharacterSnapshot::new)
+            .collect::<Vec<_>>();
 
         if self.id == 0 {
+            self.saver.save(snapshots, Some(respond_to));
             return;
-        }
-
-        // Check if data/map_saves directory exists
-        let save_dir = Path::new("data/map_saves");
-        match save_dir.try_exists() {
-            Ok(true) => {}
-            Ok(false) => {
-                if let Err(e) = tokio::fs::create_dir_all(save_dir).await {
-                    tracing::error!("Failed to create map_saves directory: {}", e);
-                    return;
-                }
-            }
-            Err(e) => {
-                tracing::error!("Failed to check if map_saves directory exists: {}", e);
-                return;
-            }
         }
 
         let save_data = MapSaveData {
@@ -100,15 +89,21 @@ impl Map {
                 .collect(),
         };
 
-        let save_path = save_dir.join(format!("{:05}.json", self.id));
-        if let Err(e) = tokio::fs::write(
-            save_path,
-            serde_json::to_string(&save_data).unwrap_or_default(),
-        )
-        .await
-        {
-            tracing::error!("Failed to write map save file: {}", e);
-        }
+        let save_path = Path::new("data/map_saves").join(format!("{:05}.json", self.id));
+        let save_contents = serde_json::to_string(&save_data).unwrap_or_default();
+
+        let (save_tx, save_rx) = oneshot::channel();
+        self.saver.save(snapshots, Some(save_tx));
+
+        tokio::spawn(async move {
+            write_save_file(save_path, save_contents).await;
+
+            if save_rx.await.is_err() {
+                tracing::error!("Failed to wait for character saves");
+            }
+
+            let _ = respond_to.send(());
+        });
     }
 
     pub async fn load(&mut self) {
@@ -202,6 +197,19 @@ impl Map {
                 }
             }
         }
+    }
+}
+
+async fn write_save_file(path: PathBuf, contents: String) {
+    if let Some(parent) = path.parent()
+        && let Err(e) = tokio::fs::create_dir_all(parent).await
+    {
+        tracing::error!("Failed to create map_saves directory: {}", e);
+        return;
+    }
+
+    if let Err(e) = tokio::fs::write(path, contents).await {
+        tracing::error!("Failed to write map save file: {}", e);
     }
 }
 

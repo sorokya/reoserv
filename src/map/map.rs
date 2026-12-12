@@ -7,7 +7,10 @@ use eolib::protocol::{
 use eolib::rng::Rng;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::{SETTINGS, character::Character, utils::new_seeded_rng, world::WorldHandle};
+use crate::{
+    SETTINGS, character::Character, character_saver::CharacterSaverHandle, utils::new_seeded_rng,
+    world::WorldHandle,
+};
 
 use super::{Chest, Command, Door, Item, Npc, Wedding};
 
@@ -25,6 +28,7 @@ pub struct Map {
     npcs_initialized: bool,
     characters: HashMap<i32, Character>,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     quake_ticks: i32,
     arena_ticks: i32,
     arena_players: Vec<ArenaPlayer>,
@@ -76,6 +80,7 @@ impl Map {
         file_size: i32,
         file: Emf,
         db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
         world: WorldHandle,
         rx: UnboundedReceiver<Command>,
     ) -> Self {
@@ -122,6 +127,7 @@ impl Map {
             npcs_initialized: false,
             characters: HashMap::new(),
             db,
+            saver,
             arena_ticks: 0,
             arena_players: Vec::new(),
             quake_ticks: 0,
@@ -582,8 +588,7 @@ impl Map {
             } => self.reset_character(player_id, npc_index),
 
             Command::SaveAsync { respond_to } => {
-                self.save().await;
-                let _ = respond_to.send(());
+                self.save(respond_to);
             }
 
             Command::SayIDo { player_id } => self.say_i_do(player_id),

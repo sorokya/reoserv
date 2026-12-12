@@ -7,8 +7,8 @@ use eolib::rng::Rng;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
-    character::Character, errors::InvalidStateError, map::MapHandle, utils::new_seeded_rng,
-    world::WorldHandle,
+    character::Character, character_saver::CharacterSaverHandle, errors::InvalidStateError,
+    map::MapHandle, utils::new_seeded_rng, world::WorldHandle,
 };
 
 use super::{
@@ -25,6 +25,7 @@ pub struct Player {
     pub map: Option<MapHandle>,
     account_id: i32,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     pub state: ClientState,
     ip: String,
     pub connected_at: DateTime<Utc>,
@@ -80,6 +81,7 @@ mod update_captcha;
 mod update_chest_content;
 
 impl Player {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: i32,
         socket: Socket,
@@ -88,6 +90,7 @@ impl Player {
         rx: UnboundedReceiver<Command>,
         world: WorldHandle,
         db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
     ) -> Self {
         let span = tracing::info_span!(
             "player_session",
@@ -105,6 +108,7 @@ impl Player {
             rx,
             world,
             db,
+            saver,
             queue: RefCell::new(VecDeque::new()),
             map: None,
             closed: false,

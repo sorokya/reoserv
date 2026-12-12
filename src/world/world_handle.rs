@@ -22,10 +22,13 @@ pub struct WorldHandle {
 }
 
 impl WorldHandle {
-    pub fn new(db: crate::db::DbHandle) -> Self {
+    pub fn new(
+        db: crate::db::DbHandle,
+        saver: crate::character_saver::CharacterSaverHandle,
+    ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let tick_pending = Arc::new(AtomicBool::new(false));
-        let world = World::new(rx, db, tick_pending.clone());
+        let world = World::new(rx, db, saver, tick_pending.clone());
         tokio::spawn(run_world(world));
 
         Self {

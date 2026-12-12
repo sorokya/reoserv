@@ -15,8 +15,8 @@ impl Player {
             }
         }
 
-        if let Some(character) = self.character.as_mut()
-            && let Err(e) = character.save(&self.db).await
+        if let Some(character) = self.character.clone()
+            && let Err(e) = self.saver.save_one(character).await
         {
             tracing::error!("Failed to save character: {}", e);
         }

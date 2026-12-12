@@ -36,9 +36,10 @@ impl PlayerHandle {
         connected_at: DateTime<Utc>,
         world: WorldHandle,
         db: crate::db::DbHandle,
+        saver: crate::character_saver::CharacterSaverHandle,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let player = Player::new(id, socket, ip, connected_at, rx, world, db);
+        let player = Player::new(id, socket, ip, connected_at, rx, world, db, saver);
         tokio::spawn(run_player(player));
 
         Self { tx }

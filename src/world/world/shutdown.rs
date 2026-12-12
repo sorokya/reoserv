@@ -10,7 +10,7 @@ impl World {
     pub async fn shutdown(&mut self, respond_to: oneshot::Sender<()>) {
         // Persist characters before telling clients to disconnect. Player tasks save again when
         // their connections close, but the runtime may exit before those saves finish.
-        self.save_async().await;
+        self.save_all().await;
 
         let packet = MessageCloseServerPacket::new();
         let mut writer = EoWriter::new();

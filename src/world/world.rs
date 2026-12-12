@@ -25,6 +25,7 @@ pub struct World {
     maps: Option<HashMap<i32, MapHandle>>,
     parties: Vec<Party>,
     party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+    kill_counters: Arc<RwLock<HashMap<String, i32>>>,
     npc_act_ticks: i32,
     item_spawn_ticks: i32,
     npc_recover_ticks: i32,
@@ -34,6 +35,7 @@ pub struct World {
     second_ticks: i32,
     auto_pickup_ticks: i32,
     global_locked: bool,
+    kill_counters_cleared: bool,
     connection_log: ConnectionLog,
     start_time: i64,
     tick_pending: Arc<AtomicBool>,
@@ -65,6 +67,7 @@ impl World {
         tick_pending: Arc<AtomicBool>,
         player_id_allocator: Arc<PlayerIdAllocator>,
         party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+        kill_counters: Arc<RwLock<HashMap<String, i32>>>,
     ) -> Self {
         Self {
             rx,
@@ -77,6 +80,7 @@ impl World {
             maps: None,
             parties: Vec::new(),
             party_members,
+            kill_counters,
             npc_act_ticks: 0,
             item_spawn_ticks: 0,
             npc_recover_ticks: 0,
@@ -86,6 +90,7 @@ impl World {
             second_ticks: 0,
             auto_pickup_ticks: 0,
             global_locked: false,
+            kill_counters_cleared: false,
             connection_log: ConnectionLog::new(),
             start_time: Utc::now().timestamp(),
             tick_pending,
@@ -397,7 +402,7 @@ impl World {
                 admin_name,
             } => self.mute_player(victim_name, admin_name),
 
-            Command::Quake { magnitude } => self.quake(magnitude),
+            Command::Quake { map_id, magnitude } => self.quake(map_id, magnitude),
 
             Command::RequestPlayerInfo {
                 player_id,

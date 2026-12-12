@@ -159,6 +159,10 @@ pub enum Command {
     GetDimensions {
         respond_to: oneshot::Sender<Coords>,
     },
+    IsTileClear {
+        coords: Coords,
+        respond_to: oneshot::Sender<bool>,
+    },
     GetItem {
         player_id: i32,
         item_index: i32,
@@ -600,6 +604,7 @@ impl Command {
             Command::ForgetSkill { .. } => "ForgetSkill",
             Command::GetCharacter { .. } => "GetCharacter",
             Command::GetDimensions { .. } => "GetDimensions",
+            Command::IsTileClear { .. } => "IsTileClear",
             Command::GetItem { .. } => "GetItem",
             Command::GetNearbyInfo { .. } => "GetNearbyInfo",
             Command::GetNpcIdForIndex { .. } => "GetNpcIdForIndex",

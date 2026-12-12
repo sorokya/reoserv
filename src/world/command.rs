@@ -149,6 +149,7 @@ pub enum Command {
         admin_name: String,
     },
     Quake {
+        map_id: Option<i32>,
         magnitude: i32,
     },
     ReportPlayer {

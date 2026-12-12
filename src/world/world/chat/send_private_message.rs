@@ -17,9 +17,16 @@ impl World {
             None => return,
         };
 
+        let hidden = self
+            .players
+            .player_id_by_name(to)
+            .and_then(|player_id| self.players.get(&player_id))
+            .and_then(|entry| entry.profile.as_ref())
+            .is_some_and(|profile| profile.hidden);
+
         match self.players.handle_by_name(to) {
-            Some(target) => send_private_message(&from_name, &target, message),
-            None => send_player_not_found(&player, to),
+            Some(target) if !hidden => send_private_message(&from_name, &target, message),
+            _ => send_player_not_found(&player, to),
         }
     }
 }

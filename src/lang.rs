@@ -10,8 +10,6 @@ pub struct Lang {
     pub announce_unfreeze: String,
     #[serde(default = "default_lang_announce_remove")]
     pub announce_remove: String,
-    #[serde(default = "default_lang_announce_mute")]
-    pub announce_mute: String,
     #[serde(default = "default_lang_announce_global")]
     pub announce_global: String,
     #[serde(default = "default_lang_global_locked")]
@@ -50,9 +48,6 @@ fn default_lang_announce_unfreeze() -> String {
 }
 fn default_lang_announce_remove() -> String {
     "Attention!! {victim} has been removed from the game -{name} [{method}]".to_string()
-}
-fn default_lang_announce_mute() -> String {
-    "Attention!! {victim} has been muted -{name}".to_string()
 }
 fn default_lang_announce_global() -> String {
     "World communications changed to: {state} -{name}".to_string()
@@ -103,7 +98,6 @@ impl Default for Lang {
             announce_freeze: default_lang_announce_freeze(),
             announce_unfreeze: default_lang_announce_unfreeze(),
             announce_remove: default_lang_announce_remove(),
-            announce_mute: default_lang_announce_mute(),
             announce_global: default_lang_announce_global(),
             global_locked: default_lang_global_locked(),
             wedding_start: default_lang_wedding_start(),

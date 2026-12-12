@@ -303,6 +303,10 @@ impl Map {
                 respond_to,
             } => self.get_character(player_id, respond_to),
 
+            Command::IsTileClear { coords, respond_to } => {
+                let _ = respond_to.send(self.is_tile_clear(&coords));
+            }
+
             Command::GetDimensions { respond_to } => {
                 let _ = respond_to.send(Coords {
                     x: self.file.width,

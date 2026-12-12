@@ -133,7 +133,7 @@ impl Player {
             "Quake" => {
                 if let Some(Arg::Int(magnitude)) = args.first() {
                     if *magnitude == 8 {
-                        self.world.quake(*magnitude);
+                        self.world.quake_all(*magnitude);
                     } else {
                         map.quake(*magnitude);
                     }

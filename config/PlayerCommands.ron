@@ -23,5 +23,12 @@
             usage: "#uptime",
             args: [],
         ),
+        (
+            name: "kills",
+            alias: "kill",
+            description: "Show how many experience-earning kills are left today",
+            usage: "#kills",
+            args: [],
+        ),
     ]
 )

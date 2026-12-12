@@ -25,6 +25,10 @@ impl World {
                 None => continue,
             };
 
+            if profile.hidden {
+                continue;
+            }
+
             let in_party = self
                 .parties
                 .iter()

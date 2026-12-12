@@ -1,7 +1,7 @@
-use eolib::protocol::Coords;
 use eolib::protocol::net::server::{TalkServerServerPacket, WarpEffect};
 use eolib::protocol::net::{PacketAction, PacketFamily};
 use eolib::protocol::r#pub::EifRecord;
+use eolib::protocol::{Coords, Direction};
 
 use crate::commands::{ArgType, Command};
 use crate::{character::Character, player::PlayerHandle, world::WorldHandle};
@@ -42,9 +42,47 @@ async fn warp(args: &[String], character: &Character, _world: &WorldHandle) {
     }
 }
 
-// TODO: warp player to where you're facing
+/// The original's quake runs from strength 1 to 7.
+fn clamp_quake_strength(strength: i64) -> i32 {
+    strength.clamp(1, 7) as i32
+}
+
+/// The tile in front of a character, as the original's `$t` uses it.
+fn facing_tile(coords: Coords, direction: Direction) -> Coords {
+    match direction {
+        Direction::Left => Coords {
+            x: coords.x - 1,
+            y: coords.y,
+        },
+        Direction::Up => Coords {
+            x: coords.x,
+            y: coords.y - 1,
+        },
+        Direction::Right => Coords {
+            x: coords.x + 1,
+            y: coords.y,
+        },
+        Direction::Down => Coords {
+            x: coords.x,
+            y: coords.y + 1,
+        },
+        Direction::Unrecognized(_) => coords,
+    }
+}
+
 async fn warp_to_me(args: &[String], character: &Character, world: &WorldHandle) {
     let target_name = &args[0];
+
+    let coords = facing_tile(character.coords, character.direction);
+    // The original falls back to the admin's own tile when the facing tile is
+    // not clear.
+    let coords = match registry::get_map(character.map_id) {
+        Some(map) => match map.is_tile_clear(coords).await {
+            Ok(true) => coords,
+            _ => character.coords,
+        },
+        None => character.coords,
+    };
 
     if let Ok(target) = world.get_character_by_name(target_name).await {
         let target = match target.player.as_ref() {
@@ -52,12 +90,7 @@ async fn warp_to_me(args: &[String], character: &Character, world: &WorldHandle)
             None => return,
         };
 
-        target.request_warp(
-            character.map_id,
-            character.coords,
-            false,
-            Some(WarpEffect::Admin),
-        );
+        target.request_warp(character.map_id, coords, false, Some(WarpEffect::Admin));
     }
 }
 
@@ -408,11 +441,16 @@ pub async fn handle_command(
                         character.name.to_owned(),
                         true,
                     ),
-                    "quake" => world.quake(if args.is_empty() {
-                        1
-                    } else {
-                        args[0].parse::<i32>().unwrap()
-                    }),
+                    "quake" => {
+                        let magnitude = match args.first() {
+                            Some(raw) => clamp_quake_strength(raw.parse::<i64>().unwrap()),
+                            None => {
+                                let mut rng = crate::utils::new_seeded_rng();
+                                rng.rand_range(1..8) as i32
+                            }
+                        };
+                        world.quake(character.map_id, magnitude)
+                    }
                     "mute" => world.mute_player(args[0].to_owned(), character.name.to_owned()),
                     "player" => {
                         world.request_player_info(character.player_id.unwrap(), args[0].to_owned())
@@ -445,5 +483,37 @@ pub async fn handle_command(
         None => {
             send_error_message(&player, format!("Unknown command: {}", command));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_quake_strength, facing_tile};
+    use eolib::protocol::{Coords, Direction};
+
+    #[test]
+    fn quake_strength_is_clamped_to_one_through_seven() {
+        assert_eq!(clamp_quake_strength(0), 1);
+        assert_eq!(clamp_quake_strength(1), 1);
+        assert_eq!(clamp_quake_strength(5), 5);
+        assert_eq!(clamp_quake_strength(7), 7);
+        assert_eq!(clamp_quake_strength(8), 7);
+    }
+
+    #[test]
+    fn facing_tile_follows_the_admin_direction() {
+        let coords = Coords { x: 10, y: 20 };
+
+        assert_eq!(facing_tile(coords, Direction::Left), Coords { x: 9, y: 20 });
+        assert_eq!(facing_tile(coords, Direction::Up), Coords { x: 10, y: 19 });
+        assert_eq!(
+            facing_tile(coords, Direction::Right),
+            Coords { x: 11, y: 20 }
+        );
+        assert_eq!(
+            facing_tile(coords, Direction::Down),
+            Coords { x: 10, y: 21 }
+        );
+        assert_eq!(facing_tile(coords, Direction::Unrecognized(9)), coords);
     }
 }

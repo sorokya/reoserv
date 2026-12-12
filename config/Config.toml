@@ -172,6 +172,9 @@ chest_spawn_rate = 480
 # Apply a multipler to experience gains when killing NPCs
 exp_multiplier = 1
 
+# Max NPC kills per day that earn experience (0 = off)
+max_kills = 0
+
 stat_points_per_level = 3
 skill_points_per_level = 4
 

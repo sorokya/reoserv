@@ -283,6 +283,18 @@ impl MapHandle {
             .map_err(|_| "Failed to get dimensions. Channel closed".to_string())
     }
 
+    pub async fn is_tile_clear(&self, coords: Coords) -> Result<bool, String> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Command::IsTileClear {
+            coords,
+            respond_to: tx,
+        });
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for is tile clear".to_string())?
+            .map_err(|_| "Failed to check tile. Channel closed".to_string())
+    }
+
     pub fn get_item(&self, player_id: i32, item_index: i32) {
         let _ = self.tx.send(Command::GetItem {
             item_index,

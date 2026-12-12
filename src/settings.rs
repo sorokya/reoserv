@@ -370,6 +370,8 @@ pub struct World {
     pub chest_spawn_rate: i32,
     #[serde(default = "default_world_exp_multiplier")]
     pub exp_multiplier: i32,
+    #[serde(default = "default_world_max_kills")]
+    pub max_kills: i32,
     #[serde(default = "default_world_stat_points_per_level")]
     pub stat_points_per_level: i32,
     #[serde(default = "default_world_skill_points_per_level")]
@@ -416,6 +418,9 @@ fn default_world_chest_spawn_rate() -> i32 {
 }
 fn default_world_exp_multiplier() -> i32 {
     1
+}
+fn default_world_max_kills() -> i32 {
+    0
 }
 fn default_world_stat_points_per_level() -> i32 {
     3
@@ -464,6 +469,7 @@ impl Default for World {
             npc_recover_rate: default_world_npc_recover_rate(),
             chest_spawn_rate: default_world_chest_spawn_rate(),
             exp_multiplier: default_world_exp_multiplier(),
+            max_kills: default_world_max_kills(),
             stat_points_per_level: default_world_stat_points_per_level(),
             skill_points_per_level: default_world_skill_points_per_level(),
             tick_rate: default_world_tick_rate(),

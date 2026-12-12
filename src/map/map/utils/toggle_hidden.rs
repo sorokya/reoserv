@@ -9,6 +9,8 @@ use eolib::protocol::{
     },
 };
 
+use crate::world::PlayerProfile;
+
 use super::super::Map;
 
 impl Map {
@@ -62,6 +64,14 @@ impl Map {
                 PacketFamily::AdminInteract,
                 AdminInteractRemoveServerPacket { player_id },
             );
+        }
+
+        // The original sets hide_online with hidden; publish it at once so the
+        // online lists and whispers see the change without waiting for the sync.
+        if let Some(character) = self.characters.get(&player_id) {
+            let profile = PlayerProfile::from_character(character, self.id);
+            self.profile_cache.insert(player_id, profile.clone());
+            self.world.update_player_profile(player_id, profile);
         }
     }
 }

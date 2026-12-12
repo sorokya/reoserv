@@ -8,6 +8,13 @@ impl World {
             return;
         }
 
+        let map_id = self.players.player_id_by_name(&victim_name).and_then(|id| {
+            self.players
+                .get(&id)
+                .and_then(|entry| entry.profile.as_ref())
+                .map(|profile| profile.map_id)
+        });
+
         let player = match self.players.handle_by_name(&victim_name) {
             Some(player) => player,
             None => return,
@@ -16,12 +23,15 @@ impl World {
         player.close("Player kicked".to_string());
 
         if !silent {
-            self.broadcast_server_message(&get_lang_string!(
-                &LANG.load().announce_remove,
-                victim = victim_name,
-                name = admin_name,
-                method = "kicked"
-            ));
+            self.broadcast_to_map_and_admins(
+                map_id,
+                &get_lang_string!(
+                    &LANG.load().announce_remove,
+                    victim = victim_name,
+                    name = admin_name,
+                    method = "kicked"
+                ),
+            );
         }
     }
 }

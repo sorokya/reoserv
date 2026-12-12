@@ -1,7 +1,5 @@
 use eolib::protocol::net::{PacketAction, PacketFamily, server::TalkSpecServerPacket};
 
-use crate::LANG;
-
 use super::super::World;
 
 impl World {
@@ -17,6 +15,7 @@ impl World {
             None => return,
         };
 
+        // The original tells only the muted player.
         player.send(
             PacketAction::Spec,
             PacketFamily::Talk,
@@ -24,11 +23,5 @@ impl World {
                 admin_name: admin_name.to_owned(),
             },
         );
-
-        self.broadcast_server_message(&get_lang_string!(
-            &LANG.load().announce_mute,
-            victim = victim_name,
-            name = admin_name
-        ));
     }
 }

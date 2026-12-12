@@ -5,7 +5,7 @@ use eolib::protocol::{
         PacketAction, PacketFamily,
         server::{
             ArenaAcceptServerPacket, ArenaSpecServerPacket, AttackPlayerServerPacket,
-            AvatarReplyServerPacket, RecoverPlayerServerPacket,
+            AvatarReplyServerPacket, RecoverPlayerServerPacket, SitState,
         },
     },
     r#pub::{ItemSubtype, NpcType},
@@ -38,6 +38,10 @@ impl Map {
         };
 
         if !can_attack(character) {
+            return;
+        }
+
+        if character.sit_state != SitState::Stand {
             return;
         }
 

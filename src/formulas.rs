@@ -47,7 +47,8 @@ fn default_formulas_damage() -> String {
     "if(critical, 1.5, 1.0) * max(1, if(damage >= target_armor * 2.0, damage, damage * math::pow((damage / (target_armor * 2.0), 2.0))))".to_string()
 }
 fn default_formulas_party_exp_share() -> String {
-    "if(members > 2, floor(exp * ((1 + members) / members)), floor(exp / 2))".to_string()
+    "max(1.0, floor(if(exp > 3 && members > 2, exp + floor(exp / members), exp) / members))"
+        .to_string()
 }
 
 impl Default for Formulas {
@@ -77,5 +78,58 @@ impl Formulas {
 
     pub fn reload() -> Result<Self, ConfigError> {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
+
+    fn party_exp_share(exp: i32, members: i32) -> i32 {
+        let formula = Formulas::default().party_exp_share;
+        let context: HashMapContext<DefaultNumericTypes> = context_map! {
+            "members" => float members as f32,
+            "exp" => float exp as f32,
+        }
+        .expect("valid context");
+
+        eval_float_with_context(&formula, &context).expect("valid formula") as i32
+    }
+
+    #[test]
+    fn party_exp_share_matches_original_integer_math() {
+        // Expected values are the original C++ result from
+        // Packets::Party_ShareExp (Packets.cpp:8889-8910).
+        let cases = [
+            (2, 1, 1),
+            (2, 3, 1),
+            (2, 4, 2),
+            (2, 10, 5),
+            (2, 900, 450),
+            (3, 1, 1),
+            (3, 3, 1),
+            (3, 4, 1),
+            (3, 10, 4),
+            (3, 900, 400),
+            (4, 1, 1),
+            (4, 3, 1),
+            (4, 4, 1),
+            (4, 10, 3),
+            (4, 900, 281),
+            (9, 1, 1),
+            (9, 3, 1),
+            (9, 4, 1),
+            (9, 10, 1),
+            (9, 900, 111),
+        ];
+
+        for (members, exp, expected) in cases {
+            assert_eq!(
+                party_exp_share(exp, members),
+                expected,
+                "exp {exp} shared between {members} members"
+            );
+        }
     }
 }

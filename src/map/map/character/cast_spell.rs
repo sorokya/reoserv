@@ -3,11 +3,12 @@ use std::cmp;
 use eolib::protocol::net::client::SpellTargetType;
 use eolib::protocol::net::server::{GroupHealTargetPlayer, SpellTargetGroupServerPacket};
 use eolib::protocol::{
+    map::MapType,
     net::{
         PacketAction, PacketFamily,
         server::{
-            AvatarAdminServerPacket, RecoverPlayerServerPacket, SpellTargetOtherServerPacket,
-            SpellTargetSelfServerPacket,
+            AvatarAdminServerPacket, RecoverPlayerServerPacket, SitState,
+            SpellTargetOtherServerPacket, SpellTargetSelfServerPacket,
         },
     },
     r#pub::{EsfRecord, NpcType, SkillTargetRestrict, SkillTargetType, SkillType},
@@ -22,7 +23,7 @@ impl Map {
     pub async fn cast_spell(&mut self, player_id: i32, spell_id: i32, target: SpellTarget) {
         match self.characters.get(&player_id) {
             Some(character) => {
-                if !character.has_spell(spell_id) {
+                if character.sit_state != SitState::Stand || !character.has_spell(spell_id) {
                     return;
                 }
             }
@@ -127,6 +128,10 @@ impl Map {
     }
 
     async fn cast_heal_group(&mut self, player_id: i32, spell_id: i32, spell: &EsfRecord) {
+        if spell.target_type != SkillTargetType::Group || spell.hp_heal < 1 {
+            return;
+        }
+
         let character = match self.characters.get_mut(&player_id) {
             Some(character) => character,
             None => return,
@@ -343,8 +348,29 @@ impl Map {
                     .await
             }
             SpellTarget::OtherPlayer(target_player_id) => {
-                self.cast_damage_player(player_id, target_player_id, spell_id, spell_data)
-                    .await
+                // Refuse what needs no party lookup first: player targets only take
+                // damage on a PK map, and never the caster.
+                if self.file.r#type != MapType::Pk || target_player_id == player_id {
+                    return;
+                }
+
+                let party_player_ids = match self.world.get_player_party(player_id).await {
+                    Ok(Some(party)) => party.members,
+                    Ok(None) => Vec::new(),
+                    Err(e) => {
+                        tracing::error!("Failed to get player party: {}", e);
+                        Vec::new()
+                    }
+                };
+
+                self.cast_damage_player(
+                    player_id,
+                    target_player_id,
+                    spell_id,
+                    spell_data,
+                    &party_player_ids,
+                )
+                .await
             }
             _ => {}
         }
@@ -381,6 +407,10 @@ impl Map {
             };
 
             if !matches!(npc_data.r#type, NpcType::Passive | NpcType::Aggressive) {
+                return;
+            }
+
+            if !in_client_range(&attacker.coords, &npc.coords) {
                 return;
             }
 
@@ -486,10 +516,12 @@ impl Map {
         target_player_id: i32,
         spell_id: i32,
         spell_data: &EsfRecord,
+        party_player_ids: &[i32],
     ) {
-        let (tp, direction, accuracy, min_damage, max_damage) =
+        let (coords, tp, direction, accuracy, min_damage, max_damage) =
             match self.characters.get(&player_id) {
                 Some(character) => (
+                    character.coords,
                     character.tp,
                     character.direction,
                     character.accuracy,
@@ -500,6 +532,24 @@ impl Map {
             };
 
         if tp < spell_data.tp_cost {
+            return;
+        }
+
+        // Player targets only take damage on a PK map, and never the caster
+        // or one of their party members.
+        if self.file.r#type != MapType::Pk
+            || target_player_id == player_id
+            || party_player_ids.contains(&target_player_id)
+        {
+            return;
+        }
+
+        let target_coords = match self.characters.get(&target_player_id) {
+            Some(character) => character.coords,
+            None => return,
+        };
+
+        if !in_client_range(&coords, &target_coords) {
             return;
         }
 

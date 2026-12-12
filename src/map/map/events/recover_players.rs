@@ -9,7 +9,7 @@ impl Map {
     pub fn recover_players(&mut self) {
         for character in self.characters.values_mut() {
             let divisor = match character.sit_state {
-                SitState::Stand => 5,
+                SitState::Floor => 5,
                 _ => 10,
             };
 

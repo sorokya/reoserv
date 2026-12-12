@@ -6,7 +6,8 @@ use eolib::protocol::{
 };
 
 use crate::{
-    CLASS_DB, ITEM_DB, NPC_DB, SETTINGS, SPELL_DB, character::Character, utils::pad_string,
+    CLASS_DB, ITEM_DB, NPC_DB, SETTINGS, SPELL_DB, character::Character, map::registry,
+    utils::pad_string,
 };
 
 use super::Player;
@@ -20,7 +21,8 @@ impl Player {
         Box<dyn std::error::Error + Send + Sync>,
     > {
         let (map_rid, map_file_size) = {
-            let map = self.world.get_map(character.map_id).await?;
+            let map = registry::get_map(character.map_id)
+                .ok_or_else(|| format!("Map not found: {}", character.map_id))?;
             map.get_rid_and_size().await?
         };
 

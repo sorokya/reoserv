@@ -9,7 +9,7 @@ use eolib::protocol::{
     r#pub::NpcType,
 };
 
-use crate::{NPC_DB, SETTINGS, db::insert_params};
+use crate::{NPC_DB, SETTINGS, db::insert_params, map::registry};
 
 use super::super::Map;
 
@@ -110,7 +110,7 @@ impl Map {
 
         tokio::spawn(async move {
             if let Ok(character) = world.get_character_by_name(&name).await
-                && let Ok(map) = world.get_map(character.map_id).await
+                && let Some(map) = registry::get_map(character.map_id)
             {
                 map.divorce_partner(character.player_id.unwrap());
                 return;

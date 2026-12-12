@@ -4,7 +4,6 @@ use tokio::sync::oneshot;
 
 use crate::{
     character::Character,
-    map::MapHandle,
     player::{ClientState, PartyRequest, PlayerHandle},
 };
 
@@ -110,10 +109,6 @@ pub enum Command {
     GetIpLastConnect {
         ip: String,
         respond_to: oneshot::Sender<Option<DateTime<Utc>>>,
-    },
-    GetMap {
-        map_id: i32,
-        respond_to: oneshot::Sender<Result<MapHandle, Box<dyn std::error::Error + Send + Sync>>>,
     },
     GetNextPlayerId {
         respond_to: oneshot::Sender<i32>,
@@ -267,7 +262,6 @@ impl Command {
             Command::GetConnectionCount { .. } => "GetConnectionCount",
             Command::GetIpConnectionCount { .. } => "GetIpConnectionCount",
             Command::GetIpLastConnect { .. } => "GetIpLastConnect",
-            Command::GetMap { .. } => "GetMap",
             Command::GetNextPlayerId { .. } => "GetNextPlayerId",
             Command::GetPlayer { .. } => "GetPlayer",
             Command::GetPlayerCount { .. } => "GetPlayerCount",

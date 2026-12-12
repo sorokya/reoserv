@@ -15,5 +15,6 @@ mod spatial_grid;
 pub use spatial_grid::{QUERY_RADIUS, SpatialGrid};
 mod map_handle;
 pub use map_handle::MapHandle;
+pub mod registry;
 mod wedding;
 pub use wedding::{Wedding, WeddingState};

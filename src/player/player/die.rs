@@ -1,5 +1,7 @@
 use eolib::protocol::Coords;
 
+use crate::map::registry;
+
 use super::Player;
 
 impl Player {
@@ -26,10 +28,10 @@ impl Player {
 
         self.character = Some(character.clone());
 
-        let nirvana = match self.world.get_map(0).await {
-            Ok(nirvana) => nirvana,
-            Err(e) => {
-                self.close(format!("Failed to get nirvana map: {}", e))
+        let nirvana = match registry::get_map(0) {
+            Some(nirvana) => nirvana,
+            None => {
+                self.close("Failed to get nirvana map: Map not found: 0".to_string())
                     .await;
                 return;
             }

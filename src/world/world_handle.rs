@@ -12,7 +12,6 @@ use tokio::time::timeout;
 
 use crate::{
     character::Character,
-    map::MapHandle,
     player::{ClientState, PartyRequest, PlayerHandle},
     utils::REQUEST_TIMEOUT,
 };
@@ -223,22 +222,6 @@ impl WorldHandle {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("Failed to get character by name. Channel closed".into()),
             Err(_) => Err("Timed out waiting for get character by name".into()),
-        }
-    }
-
-    pub async fn get_map(
-        &self,
-        map_id: i32,
-    ) -> Result<MapHandle, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetMap {
-            map_id,
-            respond_to: tx,
-        });
-        match timeout(REQUEST_TIMEOUT, rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("Failed to get map. Channel closed".into()),
-            Err(_) => Err("Timed out waiting for get map".into()),
         }
     }
 

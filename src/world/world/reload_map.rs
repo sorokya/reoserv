@@ -72,5 +72,6 @@ impl World {
         };
 
         map.reload(Box::new(file), file_size as i32);
+        crate::map::registry::replace_map(map_id, map.clone());
     }
 }

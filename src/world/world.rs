@@ -1,7 +1,4 @@
-use crate::{
-    character_saver::CharacterSaverHandle, connection_log::ConnectionLog,
-    errors::DataNotFoundError, map::MapHandle,
-};
+use crate::{character_saver::CharacterSaverHandle, connection_log::ConnectionLog, map::MapHandle};
 
 use super::{Command, Party, PlayerDirectory, load_maps::load_maps};
 use chrono::Utc;
@@ -216,22 +213,6 @@ impl World {
                 let _ = respond_to.send(self.connection_log.get_last_connect(&ip));
             }
 
-            Command::GetMap { map_id, respond_to } => {
-                let maps = self.maps.as_ref().expect("maps not loaded");
-                match maps.get(&map_id) {
-                    Some(map) => {
-                        let _ = respond_to.send(Ok(map.to_owned()));
-                    }
-                    None => {
-                        tracing::warn!("Map not found: {}", map_id);
-                        let _ = respond_to.send(Err(Box::new(DataNotFoundError::new(
-                            "Map".to_string(),
-                            map_id,
-                        ))));
-                    }
-                }
-            }
-
             Command::GetNextPlayerId { respond_to } => {
                 let _ = respond_to.send(self.get_next_player_id(300));
             }
@@ -275,6 +256,7 @@ impl World {
             Command::LoadMapFiles { world, respond_to } => {
                 match load_maps(self.db.to_owned(), self.saver.clone(), world).await {
                     Ok(maps) => {
+                        crate::map::registry::set_maps(maps.clone());
                         self.maps = Some(maps);
                         let _ = respond_to.send(());
                     }

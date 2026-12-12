@@ -7,6 +7,7 @@ use eolib::protocol::net::{PacketAction, PacketFamily};
 use crate::SETTINGS;
 use crate::character::Character;
 use crate::errors::DataNotFoundError;
+use crate::map::registry;
 use crate::player::ClientState;
 
 use super::super::Player;
@@ -93,8 +94,8 @@ impl Player {
             character.coords = character.get_spawn_coords();
         }
 
-        if self.world.get_map(character.map_id).await.is_err() {
-            if self.world.get_map(SETTINGS.load().rescue.map).await.is_ok() {
+        if registry::get_map(character.map_id).is_none() {
+            if registry::get_map(SETTINGS.load().rescue.map).is_some() {
                 character.map_id = SETTINGS.load().rescue.map;
                 character.coords = Coords {
                     x: SETTINGS.load().rescue.x,

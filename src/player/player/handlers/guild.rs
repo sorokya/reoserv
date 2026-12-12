@@ -24,6 +24,7 @@ use eolib::{
 use crate::{
     NPC_DB, SETTINGS,
     db::{DbHandle, insert_params},
+    map::registry,
     player::{
         PlayerHandle,
         player::guild::{
@@ -435,9 +436,9 @@ impl Player {
                         return;
                     }
 
-                    let member_map = match world.get_map(member.map_id).await {
-                        Ok(map) => map,
-                        Err(_) => {
+                    let member_map = match registry::get_map(member.map_id) {
+                        Some(map) => map,
+                        None => {
                             tracing::error!("Error getting map {}", member.map_id);
                             return;
                         }
@@ -830,10 +831,10 @@ impl Player {
                 return;
             }
 
-            let map = match world.get_map(target_character.map_id).await {
-                Ok(map) => map,
-                Err(e) => {
-                    tracing::error!("Error getting map: {}", e);
+            let map = match registry::get_map(target_character.map_id) {
+                Some(map) => map,
+                None => {
+                    tracing::error!("Error getting map {}", target_character.map_id);
                     return;
                 }
             };

@@ -166,7 +166,7 @@ copy it.
 
 C1 and C2 run first (C2 needs the new variables); C3, C4 and C5 can then run in parallel.
 
-## Phase D: remaining features and fidelity
+## Phase D: remaining features and fidelity — done
 
 Smaller, mostly independent tasks, batched four at a time:
 

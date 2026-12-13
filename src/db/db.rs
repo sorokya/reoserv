@@ -140,6 +140,34 @@ mod tests {
         }
     }
 
+    fn unique_temp_db_path() -> std::path::PathBuf {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let counter = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!("reoserv-pool-{}-{}.db", timestamp, counter))
+    }
+
+    fn open_sqlite_connection(path: &std::path::Path) -> Connection {
+        let connection = rusqlite::Connection::open(path).unwrap();
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
+            )
+            .unwrap();
+        Connection::Sqlite(connection)
+    }
+
+    fn remove_sqlite_files(path: &std::path::Path) {
+        let path = path.to_string_lossy();
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{}", path, suffix));
+        }
+    }
+
     #[test]
     fn test_db_creation() {
         let (_, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -304,5 +332,51 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[tokio::test]
+    async fn pool_runs_transactions_on_both_lanes() {
+        let path = unique_temp_db_path();
+        let db = DbHandle::new_pool(
+            vec![open_sqlite_connection(&path), open_sqlite_connection(&path)],
+            vec![open_sqlite_connection(&path)],
+        );
+        db.execute("CREATE TABLE test_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, tag TEXT)")
+            .await
+            .unwrap();
+
+        let primary = db.clone();
+        let background = db.background();
+        let (primary_result, background_result) = tokio::join!(
+            primary.transaction(Box::new(InsertRows {
+                prefix: "primary".to_string(),
+                rows: 25,
+            })),
+            background.transaction(Box::new(InsertRows {
+                prefix: "background".to_string(),
+                rows: 25,
+            })),
+        );
+        primary_result.unwrap();
+        background_result.unwrap();
+
+        let count = db
+            .query_int("SELECT COUNT(1) FROM test_rows")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(count, 50);
+
+        let background_count = db
+            .query_int("SELECT COUNT(1) FROM test_rows WHERE tag LIKE 'background-%'")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(background_count, 25);
+
+        drop(primary);
+        drop(background);
+        drop(db);
+        remove_sqlite_files(&path);
     }
 }

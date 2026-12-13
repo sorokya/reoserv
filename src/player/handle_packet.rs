@@ -43,11 +43,8 @@ impl Player {
             let client_sequence = reader.get_char();
 
             if SETTINGS.load().server.enforce_sequence && server_sequence != client_sequence {
-                self.close(format!(
-                    "sending invalid sequence: Got {}, expected {}.",
-                    client_sequence, server_sequence
-                ))
-                .await;
+                // The original ignores a packet whose sequence does not match
+                // one of the ping values; it does not disconnect the player.
                 return;
             }
         }
@@ -95,7 +92,7 @@ impl Player {
             PacketFamily::StatSkill => self.handle_stat_skill(action, reader),
             PacketFamily::Talk => self.handle_talk(action, reader),
             PacketFamily::Trade => self.handle_trade(action, reader),
-            PacketFamily::Walk => self.handle_walk(reader),
+            PacketFamily::Walk => self.handle_walk(action, reader),
             PacketFamily::Warp => self.handle_warp(action, reader).await,
             PacketFamily::Unrecognized(0xfe) => {} // ignored packet
             PacketFamily::Unrecognized(FAMILY_CAPTCHA) => self.handle_captcha(action, reader).await,

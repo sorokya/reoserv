@@ -14,7 +14,7 @@ use eolib::{
                 ItemReplyServerPacketItemTypeDataExpReward,
                 ItemReplyServerPacketItemTypeDataHairDye, ItemReplyServerPacketItemTypeDataHeal,
                 NearbyInfo, PlayerEffect, PlayersAgreeServerPacket, RecoverAgreeServerPacket,
-                WarpEffect,
+                TalkServerServerPacket, WarpEffect,
             },
         },
         r#pub::{ItemSpecial, ItemType},
@@ -23,7 +23,7 @@ use eolib::{
 
 use crate::{
     ITEM_DB, SETTINGS, SPELL_DB, character::EquipmentSlot, deep::AVATAR_CHANGE_TYPE_SKIN,
-    utils::in_client_range,
+    map::QUERY_RADIUS, utils::in_client_range,
 };
 
 use super::super::Map;
@@ -56,28 +56,33 @@ impl Map {
             }
         };
 
+        // The original takes the item out of the inventory before its effect.
+        let consume_item = !SETTINGS.load().items.infinite_use_items.contains(&item_id);
+        if consume_item {
+            character.remove_item(item_id, 1);
+        }
+
+        let weight = character.get_weight();
+
         let mut packet = ItemReplyServerPacket::default();
 
         match item.r#type {
             ItemType::Heal => {
-                let hp_gain = character.heal(item.hp);
-                let tp_gain = character.tp_heal(item.tp);
-                if hp_gain == 0 && tp_gain == 0 {
-                    return;
-                }
+                character.heal(item.hp);
+                character.tp_heal(item.tp);
                 packet.item_type_data = Some(ItemReplyServerPacketItemTypeData::Heal(
                     ItemReplyServerPacketItemTypeDataHeal {
-                        hp_gain,
+                        hp_gain: item.hp,
                         hp: character.hp,
                         tp: character.tp,
                     },
                 ));
                 packet.item_type = ItemType::Heal;
 
-                if hp_gain > 0 {
+                if item.hp > 0 {
                     let packet = RecoverAgreeServerPacket {
                         player_id,
-                        heal_hp: hp_gain,
+                        heal_hp: item.hp,
                         hp_percentage: character.get_hp_percentage(),
                     };
 
@@ -94,7 +99,34 @@ impl Map {
                 }
             }
             ItemType::Teleport => {
+                if character.map_id < 1 {
+                    return;
+                }
+
+                // A map with no_scroll gives the scroll back unused.
                 if !self.file.can_scroll {
+                    if consume_item {
+                        character.add_item_no_quest_rules(item_id, 1);
+                    }
+                    return;
+                }
+
+                if item.level_requirement > character.level {
+                    if let Some(player) = character.player.as_ref() {
+                        player.send(
+                            PacketAction::Server,
+                            PacketFamily::Talk,
+                            &TalkServerServerPacket {
+                                message: format!(
+                                    "The scroll is unreadable, it requires level {}",
+                                    item.level_requirement
+                                ),
+                            },
+                        );
+                    }
+                    if consume_item {
+                        character.add_item_no_quest_rules(item_id, 1);
+                    }
                     return;
                 }
 
@@ -172,7 +204,7 @@ impl Map {
             }
             ItemType::ExpReward => {
                 packet.item_type = ItemType::ExpReward;
-                let leveled_up = character.add_experience(item.spec1);
+                let leveled_up = character.add_experience(&mut self.rng, item.spec1);
                 packet.item_type_data = Some(ItemReplyServerPacketItemTypeData::ExpReward(
                     ItemReplyServerPacketItemTypeDataExpReward {
                         experience: character.experience,
@@ -223,15 +255,13 @@ impl Map {
                     }
                 }
 
-                if cursed_items.is_empty() {
-                    return;
-                }
+                if !cursed_items.is_empty() {
+                    for slot in cursed_items.iter() {
+                        character.destroy_equipment(slot);
+                    }
 
-                for slot in cursed_items.iter() {
-                    character.destroy_equipment(slot);
+                    character.calculate_stats();
                 }
-
-                character.calculate_stats();
 
                 packet.item_type = ItemType::CureCurse;
                 packet.item_type_data = Some(ItemReplyServerPacketItemTypeData::CureCurse(
@@ -323,9 +353,18 @@ impl Map {
 
                     let agree_buf = writer.to_byte_array();
 
-                    for (is_deep, player) in self.characters.iter().filter_map(|(id, c)| {
-                        if *id != player_id || in_client_range(&c.coords, &character_coords) {
-                            c.player.as_ref().map(|player| (c.is_deep, player))
+                    let mut nearby_ids = Vec::new();
+                    self.nearby_character_ids(&character_coords, QUERY_RADIUS, &mut nearby_ids);
+
+                    for (is_deep, player) in nearby_ids.iter().filter_map(|id| {
+                        let character = self.characters.get(id)?;
+
+                        if *id != player_id || in_client_range(&character.coords, &character_coords)
+                        {
+                            character
+                                .player
+                                .as_ref()
+                                .map(|player| (character.is_deep, player))
                         } else {
                             None
                         }
@@ -361,10 +400,6 @@ impl Map {
             None => return,
         };
 
-        if !SETTINGS.load().items.infinite_use_items.contains(&item_id) {
-            character.remove_item(item_id, 1);
-        }
-
         if let Some(player) = character.player.as_ref() {
             packet.used_item = Item {
                 id: item_id,
@@ -374,7 +409,7 @@ impl Map {
                 },
             };
 
-            packet.weight = character.get_weight();
+            packet.weight = weight;
 
             let mut writer = EoWriter::new();
 

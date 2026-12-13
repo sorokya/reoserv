@@ -33,7 +33,9 @@ impl World {
                 None => continue,
             };
 
-            member.send_buf(PacketAction::Open, PacketFamily::Talk, buf.clone());
+            member
+                .handle
+                .send_buf(PacketAction::Open, PacketFamily::Talk, buf.clone());
         }
     }
 }

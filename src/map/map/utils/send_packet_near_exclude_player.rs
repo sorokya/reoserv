@@ -7,7 +7,7 @@ use eolib::{
     },
 };
 
-use crate::utils::in_range;
+use crate::{map::QUERY_RADIUS, utils::in_range};
 
 use super::super::Map;
 
@@ -41,9 +41,18 @@ impl Map {
         family: PacketFamily,
         buf: Bytes,
     ) {
-        for player in self.characters.iter().filter_map(|(id, c)| {
-            if *id != exclude_player_id && in_range(&c.coords, coords) {
-                c.player.as_ref()
+        let mut player_ids = Vec::new();
+        self.nearby_character_ids(coords, QUERY_RADIUS, &mut player_ids);
+
+        for player in player_ids.iter().filter_map(|player_id| {
+            if *player_id == exclude_player_id {
+                return None;
+            }
+
+            let character = self.characters.get(player_id)?;
+
+            if in_range(&character.coords, coords) {
+                character.player.as_ref()
             } else {
                 None
             }

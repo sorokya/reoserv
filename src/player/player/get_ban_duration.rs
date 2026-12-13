@@ -1,44 +1,46 @@
-use std::time::Duration;
+use chrono::Utc;
 
-use chrono::{NaiveDateTime, Utc};
-
-use crate::db::insert_params;
+use crate::ban::{ban_matches_connection, ban_minutes_remaining};
 
 use super::Player;
 
 impl Player {
-    pub async fn get_ban_duration(&mut self) -> Option<i32> {
-        let row = match self
+    pub async fn get_ban_duration(&mut self, hdid: &str) -> Option<i32> {
+        let rows = match self
             .db
-            .query_one(&insert_params(
-                include_str!("../../sql/get_ban_duration.sql"),
-                &[("ip", &self.ip)],
-            ))
+            .query_map(include_str!("../../sql/get_bans.sql"), |row| {
+                (
+                    row.get_int(0).unwrap_or_default(),
+                    row.get_date(1),
+                    row.get_string(2).unwrap_or_default(),
+                    row.get_string(3).unwrap_or_default(),
+                )
+            })
             .await
         {
-            Ok(Some(row)) => row,
-            _ => return None,
+            Ok(rows) => rows,
+            Err(_) => return None,
         };
-
-        let duration = match row.get_int(0) {
-            Some(d) => d,
-            None => return None,
-        };
-
-        // 0 = permanent
-        if duration == 0 {
-            return Some(0);
-        }
 
         let now = Utc::now().naive_utc();
-        let created_at: NaiveDateTime = row.get_date(1).unwrap();
-        let expires_at = created_at + Duration::from_mins(duration as u64);
-        let diff = expires_at - now;
-        let remaining = diff.num_minutes();
-        if remaining <= 0 {
-            return None;
+        let mut ban = None;
+
+        // The original walks its ban list backwards (newest first) and lets the
+        // last matching entry win, so older bans are checked last.
+        for (duration, created_at, ban_ip, ban_hdid) in rows {
+            if !ban_matches_connection(&ban_ip, &ban_hdid, &self.ip, hdid) {
+                continue;
+            }
+
+            let Some(created_at) = created_at else {
+                continue;
+            };
+
+            if let Some(remaining) = ban_minutes_remaining(duration, created_at, now) {
+                ban = Some(remaining);
+            }
         }
 
-        Some(diff.num_minutes() as i32)
+        ban
     }
 }

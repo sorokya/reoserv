@@ -20,10 +20,14 @@ impl Map {
             self.cancel_trade(player_id, interact_player_id);
         }
 
-        let target = match self.characters.remove(&player_id) {
+        let target = match self.remove_character(player_id) {
             Some(character) => character,
             None => return,
         };
+
+        // The world keeps the profile until the player logs out; this map just stops tracking
+        // what it last sent so a later re-entry is sent again.
+        self.profile_cache.remove(&player_id);
 
         if let Some(config) = ARENAS.load().arenas.iter().find(|a| a.map == self.id)
             && self.arena_players.iter().any(|p| p.player_id == player_id)

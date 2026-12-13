@@ -14,19 +14,31 @@ use super::super::Player;
 
 impl Player {
     fn item_drop(&mut self, reader: EoReader) {
-        if let Some(map) = &self.map {
-            let drop = match ItemDropClientPacket::deserialize(&reader) {
-                Ok(drop) => drop,
-                Err(e) => {
-                    tracing::error!("Error deserializing ItemDropClientPacket {}", e);
-                    return;
-                }
-            };
+        if self.map.is_none() {
+            return;
+        }
 
-            if self.trading {
+        let drop = match ItemDropClientPacket::deserialize(&reader) {
+            Ok(drop) => drop,
+            Err(e) => {
+                tracing::error!("Error deserializing ItemDropClientPacket {}", e);
                 return;
             }
+        };
 
+        if self.trading {
+            return;
+        }
+
+        let settings = SETTINGS.load();
+        if !self
+            .drop_budget
+            .try_spend(settings.ground_items.drop_budget)
+        {
+            return;
+        }
+
+        if let Some(map) = &self.map {
             map.drop_item(self.id, drop.item, drop.coords);
         }
     }

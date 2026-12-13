@@ -33,7 +33,11 @@ impl World {
                 None => continue,
             };
 
-            member.send_buf(PacketAction::Remove, PacketFamily::Party, buf.clone());
+            member
+                .handle
+                .send_buf(PacketAction::Remove, PacketFamily::Party, buf.clone());
         }
+
+        self.rebuild_party_cache();
     }
 }

@@ -2,26 +2,40 @@ use super::super::World;
 use crate::{LANG, db::insert_params};
 
 impl World {
-    pub async fn ban_player(
+    pub fn ban_player(
         &mut self,
         victim_name: String,
         admin_name: String,
         duration: String,
         silent: bool,
     ) {
-        if let Some(player_id) = self.characters.get(&victim_name)
-            && let Some(player) = self.players.get(player_id)
-        {
+        if self.deny_admin_target(&admin_name, &victim_name, false) {
+            return;
+        }
+
+        let map_id = self.players.player_id_by_name(&victim_name).and_then(|id| {
+            self.players
+                .get(&id)
+                .and_then(|entry| entry.profile.as_ref())
+                .map(|profile| profile.map_id)
+        });
+
+        if let Some(player) = self.players.handle_by_name(&victim_name) {
             player.close("Player banned".to_string());
         }
 
+        let live_hdid = self.players.hdid_by_name(&victim_name);
+
         if !silent {
-            self.broadcast_server_message(&get_lang_string!(
-                &LANG.load().announce_remove,
-                victim = victim_name,
-                name = admin_name,
-                method = "banned"
-            ));
+            self.broadcast_moderation_notice(
+                map_id,
+                &get_lang_string!(
+                    &LANG.load().announce_remove,
+                    victim = victim_name,
+                    name = admin_name,
+                    method = "banned"
+                ),
+            );
         }
 
         let db = self.db.clone();
@@ -51,6 +65,12 @@ impl World {
                 None => return,
             };
 
+            let hdid = if live_hdid.is_empty() {
+                row.get_string(2).unwrap_or_default()
+            } else {
+                live_hdid
+            };
+
             let duration = duration_str::parse(&duration);
 
             match db
@@ -59,6 +79,7 @@ impl World {
                     &[
                         ("account_id", &account_id),
                         ("ip", &ip),
+                        ("hdid", &hdid),
                         (
                             "duration",
                             &match duration {

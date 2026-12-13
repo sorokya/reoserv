@@ -18,8 +18,10 @@ impl World {
         }
 
         let buf = writer.to_byte_array();
-        for player in self.players.values() {
-            player.send_buf(PacketAction::Server, PacketFamily::Talk, buf.clone());
+        for entry in self.players.values() {
+            entry
+                .handle
+                .send_buf(PacketAction::Server, PacketFamily::Talk, buf.clone());
         }
     }
 }

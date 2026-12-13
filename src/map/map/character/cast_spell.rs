@@ -1,28 +1,42 @@
 use std::cmp;
 
 use eolib::protocol::net::client::SpellTargetType;
-use eolib::protocol::net::server::{GroupHealTargetPlayer, SpellTargetGroupServerPacket};
+use eolib::protocol::net::server::{
+    GroupHealTargetPlayer, SpellReplyServerPacket, SpellTargetGroupServerPacket,
+};
 use eolib::protocol::{
+    map::MapType,
     net::{
         PacketAction, PacketFamily,
         server::{
-            AvatarAdminServerPacket, RecoverPlayerServerPacket, SpellTargetOtherServerPacket,
-            SpellTargetSelfServerPacket,
+            AvatarAdminServerPacket, RecoverPlayerServerPacket, SitState,
+            SpellTargetOtherServerPacket, SpellTargetSelfServerPacket,
         },
     },
     r#pub::{EsfRecord, NpcType, SkillTargetRestrict, SkillTargetType, SkillType},
 };
 
 use crate::utils::in_client_range;
-use crate::{NPC_DB, SPELL_DB, character::SpellTarget};
+use crate::{
+    NPC_DB, SETTINGS, SPELL_DB,
+    character::{Character, SpellTarget},
+    formulas::{CombatKind, DamageInput, elements},
+    map::QUERY_RADIUS,
+};
 
 use super::super::Map;
+use super::attack::is_over_soft_weight_limit;
 
 impl Map {
     pub async fn cast_spell(&mut self, player_id: i32, spell_id: i32, target: SpellTarget) {
         match self.characters.get(&player_id) {
             Some(character) => {
-                if !character.has_spell(spell_id) {
+                if character.sit_state != SitState::Stand || !character.has_spell(spell_id) {
+                    return;
+                }
+                if SETTINGS.load().items.soft_weight_cap
+                    && is_over_soft_weight_limit(character.weight, character.max_weight)
+                {
                     return;
                 }
             }
@@ -78,6 +92,7 @@ impl Map {
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -127,12 +142,17 @@ impl Map {
     }
 
     async fn cast_heal_group(&mut self, player_id: i32, spell_id: i32, spell: &EsfRecord) {
+        if spell.target_type != SkillTargetType::Group || spell.hp_heal < 1 {
+            return;
+        }
+
         let character = match self.characters.get_mut(&player_id) {
             Some(character) => character,
             None => return,
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -178,7 +198,27 @@ impl Map {
             });
         }
 
-        for character in self.characters.values() {
+        // A character only receives this packet if at least one healed party
+        // member is in client range, so the union of cells around those
+        // members is a complete superset of recipients.
+        let healed_coords: Vec<_> = healed_players
+            .iter()
+            .filter_map(|healed| self.characters.get(&healed.player_id))
+            .map(|character| character.coords)
+            .collect();
+        let mut nearby_ids = Vec::new();
+        let mut candidate_ids = Vec::new();
+        for coords in &healed_coords {
+            self.nearby_character_ids(coords, QUERY_RADIUS, &mut nearby_ids);
+            candidate_ids.extend_from_slice(&nearby_ids);
+        }
+        candidate_ids.sort_unstable();
+        candidate_ids.dedup();
+
+        for character in candidate_ids
+            .iter()
+            .filter_map(|id| self.characters.get(id))
+        {
             let player = match character.player.as_ref() {
                 Some(player) => player,
                 None => continue,
@@ -239,6 +279,7 @@ impl Map {
         };
 
         if character.tp < spell.tp_cost {
+            send_not_enough_tp(character, spell_id);
             return;
         }
 
@@ -323,8 +364,29 @@ impl Map {
                     .await
             }
             SpellTarget::OtherPlayer(target_player_id) => {
-                self.cast_damage_player(player_id, target_player_id, spell_id, spell_data)
-                    .await
+                // Refuse what needs no party lookup first: player targets only take
+                // damage on a PK map, and never the caster.
+                if self.file.r#type != MapType::Pk || target_player_id == player_id {
+                    return;
+                }
+
+                let party_player_ids = match self.world.get_player_party(player_id).await {
+                    Ok(Some(party)) => party.members,
+                    Ok(None) => Vec::new(),
+                    Err(e) => {
+                        tracing::error!("Failed to get player party: {}", e);
+                        Vec::new()
+                    }
+                };
+
+                self.cast_damage_player(
+                    player_id,
+                    target_player_id,
+                    spell_id,
+                    spell_data,
+                    &party_player_ids,
+                )
+                .await
             }
             _ => {}
         }
@@ -343,6 +405,7 @@ impl Map {
         };
 
         if attacker.tp < spell_data.tp_cost {
+            send_not_enough_tp(attacker, spell_id);
             return;
         }
 
@@ -361,6 +424,10 @@ impl Map {
             };
 
             if !matches!(npc_data.r#type, NpcType::Passive | NpcType::Aggressive) {
+                return;
+            }
+
+            if !in_client_range(&attacker.coords, &npc.coords) {
                 return;
             }
 
@@ -389,19 +456,30 @@ impl Map {
             let damage_dealt = if protected {
                 0
             } else {
-                let amount = self.rng.rand_range(
-                    (attacker.min_damage + spell_data.min_damage) as u32
-                        ..(attacker.max_damage + spell_data.max_damage) as u32,
-                ) as i32;
+                let input = DamageInput {
+                    min_damage: attacker.min_damage + spell_data.min_damage,
+                    max_damage: attacker.max_damage + spell_data.max_damage,
+                    accuracy: attacker.accuracy,
+                    target_evade: npc_data.evade,
+                    target_armor: npc_data.armor,
+                    target_sitting: false,
+                };
 
-                let critical = npc.hp == npc.max_hp;
+                let element_mult = elements::spell_mult_vs_npc(
+                    spell_data.element,
+                    spell_data.element_power,
+                    &attacker.element_resistances,
+                    npc_data.element_weakness,
+                    npc_data.element_weakness_damage,
+                );
 
                 npc.damage(
                     &mut self.rng,
                     player_id,
-                    amount,
-                    attacker.accuracy,
-                    critical,
+                    &input,
+                    element_mult,
+                    CombatKind::Spell,
+                    false,
                 )
             };
 
@@ -466,27 +544,56 @@ impl Map {
         target_player_id: i32,
         spell_id: i32,
         spell_data: &EsfRecord,
+        party_player_ids: &[i32],
     ) {
-        let (tp, direction, accuracy, min_damage, max_damage) =
+        let (coords, tp, direction, accuracy, min_damage, max_damage, caster_resistances) =
             match self.characters.get(&player_id) {
                 Some(character) => (
+                    character.coords,
                     character.tp,
                     character.direction,
                     character.accuracy,
                     character.min_damage,
                     character.max_damage,
+                    character.element_resistances,
                 ),
                 None => return,
             };
 
         if tp < spell_data.tp_cost {
+            if let Some(character) = self.characters.get(&player_id) {
+                send_not_enough_tp(character, spell_id);
+            }
             return;
         }
 
-        let amount = self.rng.rand_range(
-            (min_damage + spell_data.min_damage) as u32
-                ..(max_damage + spell_data.max_damage) as u32,
-        ) as i32;
+        // Player targets only take damage on a PK map, and never the caster
+        // or one of their party members.
+        if self.file.r#type != MapType::Pk
+            || target_player_id == player_id
+            || party_player_ids.contains(&target_player_id)
+        {
+            return;
+        }
+
+        let (target_coords, target_resistances) = match self.characters.get(&target_player_id) {
+            Some(character) => (character.coords, character.element_resistances),
+            None => return,
+        };
+
+        if !in_client_range(&coords, &target_coords) {
+            return;
+        }
+
+        let min_damage = min_damage + spell_data.min_damage;
+        let max_damage = max_damage + spell_data.max_damage;
+
+        let element_mult = elements::spell_mult_vs_player(
+            spell_data.element,
+            spell_data.element_power,
+            &caster_resistances,
+            &target_resistances,
+        );
 
         let damage_dealt = {
             let target_character = match self.characters.get_mut(&target_player_id) {
@@ -498,9 +605,16 @@ impl Map {
                 return;
             }
 
-            let critical = target_character.hp == target_character.max_hp;
-
-            target_character.damage(&mut self.rng, amount, accuracy, critical)
+            // Spells never get the melee back-hit bonus in the original.
+            target_character.damage(
+                &mut self.rng,
+                min_damage,
+                max_damage,
+                accuracy,
+                element_mult,
+                false,
+                CombatKind::Spell,
+            )
         };
 
         {
@@ -561,5 +675,20 @@ impl Map {
 
             player.update_party_hp(target_character.get_hp_percentage());
         }
+    }
+}
+
+// The original tells the client that it could not pay the spell's TP cost.
+fn send_not_enough_tp(character: &Character, spell_id: i32) {
+    if let Some(player) = character.player.as_ref() {
+        player.send(
+            PacketAction::Reply,
+            PacketFamily::Spell,
+            &SpellReplyServerPacket {
+                spell_id,
+                hp: character.hp,
+                tp: character.tp,
+            },
+        );
     }
 }

@@ -1,14 +1,14 @@
-use eolib::protocol::Coords;
 use eolib::protocol::net::server::{TalkServerServerPacket, WarpEffect};
 use eolib::protocol::net::{PacketAction, PacketFamily};
 use eolib::protocol::r#pub::EifRecord;
+use eolib::protocol::{Coords, Direction};
 
 use crate::commands::{ArgType, Command};
 use crate::{character::Character, player::PlayerHandle, world::WorldHandle};
 
-use crate::{COMMANDS, ITEM_DB, NPC_DB};
+use crate::{COMMANDS, ITEM_DB, NPC_DB, SETTINGS, map::registry};
 
-async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
+async fn warp(args: &[String], character: &Character, _world: &WorldHandle) {
     let player = match character.player.as_ref() {
         Some(player) => player,
         None => return,
@@ -16,7 +16,7 @@ async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
 
     let map_id = args[0].parse::<i32>().unwrap();
 
-    if let Ok(map) = world.get_map(map_id).await {
+    if let Some(map) = registry::get_map(map_id) {
         let coords = if args.len() >= 3 {
             Coords {
                 x: args[1].parse::<i32>().unwrap(),
@@ -42,9 +42,61 @@ async fn warp(args: &[String], character: &Character, world: &WorldHandle) {
     }
 }
 
-// TODO: warp player to where you're facing
+/// The original's quake runs from strength 1 to 7.
+fn clamp_quake_strength(strength: i64) -> i32 {
+    strength.clamp(1, 7) as i32
+}
+
+/// A strength typed after `$quake`: held to 1-7 by the original, or used as
+/// typed by reoserv before.
+fn quake_argument_strength(strength: i64, original: bool) -> i32 {
+    if original {
+        clamp_quake_strength(strength)
+    } else {
+        strength as i32
+    }
+}
+
+/// The tile in front of a character, as the original's `$t` uses it.
+fn facing_tile(coords: Coords, direction: Direction) -> Coords {
+    match direction {
+        Direction::Left => Coords {
+            x: coords.x - 1,
+            y: coords.y,
+        },
+        Direction::Up => Coords {
+            x: coords.x,
+            y: coords.y - 1,
+        },
+        Direction::Right => Coords {
+            x: coords.x + 1,
+            y: coords.y,
+        },
+        Direction::Down => Coords {
+            x: coords.x,
+            y: coords.y + 1,
+        },
+        Direction::Unrecognized(_) => coords,
+    }
+}
+
 async fn warp_to_me(args: &[String], character: &Character, world: &WorldHandle) {
     let target_name = &args[0];
+
+    let coords = if SETTINGS.load().admin.warp_to_me_facing_tile {
+        let coords = facing_tile(character.coords, character.direction);
+        // The original falls back to the admin's own tile when the facing tile
+        // is not clear.
+        match registry::get_map(character.map_id) {
+            Some(map) => match map.is_tile_clear(coords).await {
+                Ok(true) => coords,
+                _ => character.coords,
+            },
+            None => character.coords,
+        }
+    } else {
+        character.coords
+    };
 
     if let Ok(target) = world.get_character_by_name(target_name).await {
         let target = match target.player.as_ref() {
@@ -52,12 +104,7 @@ async fn warp_to_me(args: &[String], character: &Character, world: &WorldHandle)
             None => return,
         };
 
-        target.request_warp(
-            character.map_id,
-            character.coords,
-            false,
-            Some(WarpEffect::Admin),
-        );
+        target.request_warp(character.map_id, coords, false, Some(WarpEffect::Admin));
     }
 }
 
@@ -75,11 +122,11 @@ async fn warp_me_to(args: &[String], character: &Character, world: &WorldHandle)
     }
 }
 
-async fn evacuate(character: &Character, world: &WorldHandle) {
-    let map = match world.get_map(character.map_id).await {
-        Ok(map) => map,
-        Err(e) => {
-            tracing::error!("Failed to get map: {}", e);
+async fn evacuate(character: &Character, _world: &WorldHandle) {
+    let map = match registry::get_map(character.map_id) {
+        Some(map) => map,
+        None => {
+            tracing::error!("Failed to get map: Map not found: {}", character.map_id);
             return;
         }
     };
@@ -408,11 +455,26 @@ pub async fn handle_command(
                         character.name.to_owned(),
                         true,
                     ),
-                    "quake" => world.quake(if args.is_empty() {
-                        1
-                    } else {
-                        args[0].parse::<i32>().unwrap()
-                    }),
+                    "quake" => {
+                        let settings = SETTINGS.load();
+                        let admin = &settings.admin;
+                        let magnitude = match args.first() {
+                            Some(raw) => quake_argument_strength(
+                                raw.parse::<i64>().unwrap(),
+                                admin.quake_random_strength,
+                            ),
+                            None if admin.quake_random_strength => {
+                                let mut rng = crate::utils::new_seeded_rng();
+                                rng.rand_range(1..8) as i32
+                            }
+                            None => 1,
+                        };
+                        if admin.quake_own_map_only {
+                            world.quake(character.map_id, magnitude)
+                        } else {
+                            world.quake_all(magnitude)
+                        }
+                    }
                     "mute" => world.mute_player(args[0].to_owned(), character.name.to_owned()),
                     "player" => {
                         world.request_player_info(character.player_id.unwrap(), args[0].to_owned())
@@ -445,5 +507,45 @@ pub async fn handle_command(
         None => {
             send_error_message(&player, format!("Unknown command: {}", command));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_quake_strength, facing_tile, quake_argument_strength};
+    use eolib::protocol::{Coords, Direction};
+
+    #[test]
+    fn quake_strength_is_clamped_to_one_through_seven() {
+        assert_eq!(clamp_quake_strength(0), 1);
+        assert_eq!(clamp_quake_strength(1), 1);
+        assert_eq!(clamp_quake_strength(5), 5);
+        assert_eq!(clamp_quake_strength(7), 7);
+        assert_eq!(clamp_quake_strength(8), 7);
+    }
+
+    #[test]
+    fn quake_argument_strength_follows_the_option() {
+        assert_eq!(quake_argument_strength(8, true), 7);
+        assert_eq!(quake_argument_strength(0, true), 1);
+        assert_eq!(quake_argument_strength(8, false), 8);
+        assert_eq!(quake_argument_strength(0, false), 0);
+    }
+
+    #[test]
+    fn facing_tile_follows_the_admin_direction() {
+        let coords = Coords { x: 10, y: 20 };
+
+        assert_eq!(facing_tile(coords, Direction::Left), Coords { x: 9, y: 20 });
+        assert_eq!(facing_tile(coords, Direction::Up), Coords { x: 10, y: 19 });
+        assert_eq!(
+            facing_tile(coords, Direction::Right),
+            Coords { x: 11, y: 20 }
+        );
+        assert_eq!(
+            facing_tile(coords, Direction::Down),
+            Coords { x: 10, y: 21 }
+        );
+        assert_eq!(facing_tile(coords, Direction::Unrecognized(9)), coords);
     }
 }

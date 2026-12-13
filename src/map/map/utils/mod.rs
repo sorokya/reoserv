@@ -1,4 +1,6 @@
 mod attack_npc_replies;
+mod character_index;
+mod count_open_neighbors;
 mod create_chests;
 mod spawn_item_at_feet;
 pub use create_chests::create_chests;
@@ -12,6 +14,7 @@ mod get_warp;
 mod give_experience;
 mod give_item;
 mod is_in_bounds;
+mod is_tile_clear;
 mod is_tile_occupied;
 mod is_tile_walkable;
 mod is_tile_walkable_npc;

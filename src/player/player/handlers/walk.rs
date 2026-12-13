@@ -1,6 +1,6 @@
 use eolib::{
     data::{EoReader, EoSerialize},
-    protocol::net::client::WalkPlayerClientPacket,
+    protocol::net::{PacketAction, client::WalkPlayerClientPacket},
 };
 
 use crate::utils::timestamp_diff;
@@ -8,7 +8,7 @@ use crate::utils::timestamp_diff;
 use super::super::Player;
 
 impl Player {
-    pub fn handle_walk(&mut self, reader: EoReader) {
+    pub fn handle_walk(&mut self, action: PacketAction, reader: EoReader) {
         if self.captcha.is_some() {
             return;
         }
@@ -30,6 +30,7 @@ impl Player {
 
             map.walk(
                 self.id,
+                action,
                 packet.walk_action.direction,
                 packet.walk_action.coords,
             );

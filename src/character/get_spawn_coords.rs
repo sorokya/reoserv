@@ -3,26 +3,19 @@ use eolib::protocol::Coords;
 use crate::{INN_DB, SETTINGS};
 
 use super::Character;
+use super::spawn::inn_spawn_location;
+use crate::utils::InnFileExt;
 
 impl Character {
     pub fn get_spawn_coords(&self) -> Coords {
-        match INN_DB.load().inns.iter().find(|inn| inn.name == self.home) {
-            Some(inn) => {
-                if inn.alternate_spawn_enabled && self.level > 0 {
-                    Coords {
-                        x: inn.alternate_spawn_x,
-                        y: inn.alternate_spawn_y,
-                    }
-                } else {
-                    Coords {
-                        x: inn.spawn_x,
-                        y: inn.spawn_y,
-                    }
-                }
-            }
+        let settings = SETTINGS.load();
+        let inn_file = INN_DB.load();
+
+        match inn_file.find_inn_or_default(&self.home, &settings.new_character.home) {
+            Some(inn) => inn_spawn_location(self.level, inn).1,
             None => Coords {
-                x: SETTINGS.load().rescue.x,
-                y: SETTINGS.load().rescue.y,
+                x: settings.rescue.x,
+                y: settings.rescue.y,
             },
         }
     }

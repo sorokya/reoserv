@@ -2,9 +2,13 @@ use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PartyRequestType, server::PartyExpShare};
 use tokio::sync::oneshot;
 
-use crate::{character::Character, map::MapHandle, player::PlayerHandle};
+use crate::{
+    character::Character,
+    deep::DialogLine,
+    player::{ClientState, PartyRequest, PlayerHandle},
+};
 
-use super::{Party, WorldHandle};
+use super::{Party, PlayerProfile, WorldHandle};
 
 #[derive(Debug)]
 pub enum Command {
@@ -17,6 +21,7 @@ pub enum Command {
         player_id: i32,
         name: String,
         guild_tag: Option<String>,
+        hdid: String,
     },
     AddGuildMember {
         player_id: i32,
@@ -25,6 +30,9 @@ pub enum Command {
     AddConnection {
         ip: String,
         respond_to: oneshot::Sender<()>,
+    },
+    BlockIpForMalformedPacket {
+        ip: String,
     },
     AddLoggedInAccount {
         account_id: i32,
@@ -36,7 +44,6 @@ pub enum Command {
         account_id: i32,
     },
     AddPlayer {
-        respond_to: oneshot::Sender<()>,
         player_id: i32,
         player: PlayerHandle,
     },
@@ -46,27 +53,24 @@ pub enum Command {
         duration: String,
         silent: bool,
     },
-    BroadcastAdminMessage {
-        name: String,
-        message: String,
-    },
-    BroadcastAnnouncement {
-        name: String,
-        message: String,
-    },
-    BroadcastGlobalMessage {
+    BroadcastAdminMessageFromPlayer {
         player_id: i32,
-        name: String,
+        message: String,
+    },
+    BroadcastAnnouncementFromPlayer {
+        player_id: i32,
+        message: String,
+    },
+    BroadcastGlobalMessageFromPlayer {
+        player_id: i32,
         message: String,
     },
     BroadcastPartyMessage {
         player_id: i32,
         message: String,
     },
-    BroadcastGuildMessage {
-        player_id: Option<i32>,
-        guild_tag: String,
-        name: String,
+    BroadcastGuildMessageFromPlayer {
+        player_id: i32,
         message: String,
     },
     DisbandGuild {
@@ -78,7 +82,6 @@ pub enum Command {
         account_id: i32,
         character_name: Option<String>,
         guild_tag: Option<String>,
-        respond_to: oneshot::Sender<()>,
     },
     FindPlayer {
         player_id: i32,
@@ -107,12 +110,9 @@ pub enum Command {
         ip: String,
         respond_to: oneshot::Sender<Option<DateTime<Utc>>>,
     },
-    GetMap {
-        map_id: i32,
-        respond_to: oneshot::Sender<Result<MapHandle, Box<dyn std::error::Error + Send + Sync>>>,
-    },
-    GetNextPlayerId {
-        respond_to: oneshot::Sender<i32>,
+    IsIpBlocked {
+        ip: String,
+        respond_to: oneshot::Sender<bool>,
     },
     GetPlayer {
         player_id: i32,
@@ -150,6 +150,7 @@ pub enum Command {
         admin_name: String,
     },
     Quake {
+        map_id: Option<i32>,
         magnitude: i32,
     },
     ReportPlayer {
@@ -190,10 +191,26 @@ pub enum Command {
         player_id: i32,
         message: String,
     },
+    SendAdminInteractLines {
+        player_id: i32,
+        lines: Vec<DialogLine>,
+    },
     SendPrivateMessage {
         player_id: i32,
         to: String,
         message: String,
+    },
+    SetPlayerState {
+        player_id: i32,
+        state: ClientState,
+    },
+    SetPlayerPartyRequest {
+        player_id: i32,
+        request: PartyRequest,
+    },
+    UpdatePlayerProfile {
+        player_id: i32,
+        profile: PlayerProfile,
     },
     SetCharacterProperty {
         name: String,
@@ -223,4 +240,70 @@ pub enum Command {
         player_id: i32,
         exp_gains: Vec<PartyExpShare>,
     },
+}
+
+impl Command {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Command::AcceptPartyRequest { .. } => "AcceptPartyRequest",
+            Command::AddCharacter { .. } => "AddCharacter",
+            Command::AddGuildMember { .. } => "AddGuildMember",
+            Command::AddConnection { .. } => "AddConnection",
+            Command::BlockIpForMalformedPacket { .. } => "BlockIpForMalformedPacket",
+            Command::AddLoggedInAccount { .. } => "AddLoggedInAccount",
+            Command::AddPendingLogin { .. } => "AddPendingLogin",
+            Command::RemovePendingLogin { .. } => "RemovePendingLogin",
+            Command::AddPlayer { .. } => "AddPlayer",
+            Command::BanPlayer { .. } => "BanPlayer",
+            Command::BroadcastAdminMessageFromPlayer { .. } => "BroadcastAdminMessageFromPlayer",
+            Command::BroadcastAnnouncementFromPlayer { .. } => "BroadcastAnnouncementFromPlayer",
+            Command::BroadcastGlobalMessageFromPlayer { .. } => "BroadcastGlobalMessageFromPlayer",
+            Command::BroadcastPartyMessage { .. } => "BroadcastPartyMessage",
+            Command::BroadcastGuildMessageFromPlayer { .. } => "BroadcastGuildMessageFromPlayer",
+            Command::DisbandGuild { .. } => "DisbandGuild",
+            Command::DropPlayer { .. } => "DropPlayer",
+            Command::FindPlayer { .. } => "FindPlayer",
+            Command::FreePlayer { .. } => "FreePlayer",
+            Command::FreezePlayer { .. } => "FreezePlayer",
+            Command::GetCharacterByName { .. } => "GetCharacterByName",
+            Command::GetConnectionCount { .. } => "GetConnectionCount",
+            Command::GetIpConnectionCount { .. } => "GetIpConnectionCount",
+            Command::GetIpLastConnect { .. } => "GetIpLastConnect",
+            Command::IsIpBlocked { .. } => "IsIpBlocked",
+            Command::GetPlayer { .. } => "GetPlayer",
+            Command::GetPlayerCount { .. } => "GetPlayerCount",
+            Command::GetPlayerParty { .. } => "GetPlayerParty",
+            Command::GetStartTime { .. } => "GetStartTime",
+            Command::IsLoggedIn { .. } => "IsLoggedIn",
+            Command::JailPlayer { .. } => "JailPlayer",
+            Command::KickPlayer { .. } => "KickPlayer",
+            Command::LoadMapFiles { .. } => "LoadMapFiles",
+            Command::MutePlayer { .. } => "MutePlayer",
+            Command::Quake { .. } => "Quake",
+            Command::ReportPlayer { .. } => "ReportPlayer",
+            Command::RequestPartyList { .. } => "RequestPartyList",
+            Command::RequestPlayerInfo { .. } => "RequestPlayerInfo",
+            Command::RequestPlayerList { .. } => "RequestPlayerList",
+            Command::RequestPlayerNameList { .. } => "RequestPlayerNameList",
+            Command::RequestPlayerInventory { .. } => "RequestPlayerInventory",
+            Command::RemoveGuildMember { .. } => "RemoveGuildMember",
+            Command::RemovePartyMember { .. } => "RemovePartyMember",
+            Command::ReloadMap { .. } => "ReloadMap",
+            Command::Save => "Save",
+            Command::SendAdminMessage { .. } => "SendAdminMessage",
+            Command::SendAdminInteractLines { .. } => "SendAdminInteractLines",
+            Command::SendPrivateMessage { .. } => "SendPrivateMessage",
+            Command::SetPlayerState { .. } => "SetPlayerState",
+            Command::SetPlayerPartyRequest { .. } => "SetPlayerPartyRequest",
+            Command::UpdatePlayerProfile { .. } => "UpdatePlayerProfile",
+            Command::SetCharacterProperty { .. } => "SetCharacterProperty",
+            Command::ShowCaptcha { .. } => "ShowCaptcha",
+            Command::Shutdown { .. } => "Shutdown",
+            Command::Tick => "Tick",
+            Command::ToggleGlobal { .. } => "ToggleGlobal",
+            Command::UnfreezePlayer { .. } => "UnfreezePlayer",
+            Command::UpdatePartyHP { .. } => "UpdatePartyHP",
+            Command::UpdatePartyExp { .. } => "UpdatePartyExp",
+        }
+    }
 }

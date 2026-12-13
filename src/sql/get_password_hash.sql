@@ -1,3 +1,3 @@
-SELECT id, name, password_hash
+SELECT `id`, `password_hash`
 FROM `accounts`
-WHERE name = :name
+WHERE LOWER(`name`) = :name

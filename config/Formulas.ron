@@ -7,13 +7,15 @@
  */
 
 (
-    hp: "10.0 + (2.5 * level) + (2.5 * con)",
-    tp: "10.0 + (2.5 * level) + (2.5 * int) + (1.5 * wis)",
-    sp: "20.0 + (2.0 * level)",
+    hp: "base_hp + floor((level + 10.0) / 10.0) * con * 1.25",
+    tp: "base_tp + floor(floor((level + 10.0) / 10.0) * int * 1.25) + floor(floor((level + 10.0) / 10.0) * wis * 0.75)",
+    sp: "base_sp + 2.0 * floor((level + 10.0) / 10.0) * floor((con + 1.0) / 3.0)",
     max_weight: "70.0 + str",
-    hit_rate: "if(target_sitting, 1.0, min(0.8, max(0.5, if(accuracy + target_evade == 0.0, 0.5, accuracy / (target_evade * 2.0)))))",
-    damage: "if(critical, 1.5, 1.0) * max(1, if(damage >= target_armor * 2.0, damage, damage * math::pow((damage / (target_armor * 2.0), 2.0))))",
-    party_exp_share: "if(members > 2, floor(exp * ((1 + members) / members)), floor(exp / 2))",
+    hit_rate: "hit_curve(accuracy, target_evade, 0.9) / 100.0",
+    damage: "max(1.0, armor_pen(floor((min_damage + max_damage) / 2.0), target_armor, 0.8) * max(1.0, min_damage) * 0.01 + spread)",
+    npc_hit_rate: "if(target_sitting, 1.0, armor_pen(accuracy, target_evade, 0.9) / 100.0)",
+    spell_hit_rate: "armor_pen(accuracy, target_evade, 0.9) / 100.0",
+    party_exp_share: "max(1.0, floor(if(exp > 3 && members > 2, exp + floor(exp / members), exp) / members))",
     classes: [
         // Melee
         (

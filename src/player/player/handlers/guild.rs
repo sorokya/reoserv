@@ -23,7 +23,9 @@ use eolib::{
 
 use crate::{
     NPC_DB, SETTINGS,
+    character::Character,
     db::{DbHandle, insert_params},
+    map::registry,
     player::{
         PlayerHandle,
         player::guild::{
@@ -31,7 +33,9 @@ use crate::{
             validate_guild_tag,
         },
     },
-    utils::{capitalize, get_guild_ranks},
+    utils::{can_recruit, capitalize, get_guild_ranks},
+    word_filter::passes_word_filter,
+    world::WorldHandle,
 };
 
 use super::super::Player;
@@ -99,7 +103,9 @@ impl Player {
                 None => return,
             };
 
-            if !validate_guild_tag(&request.guild_tag) || !validate_guild_name(&request.guild_name)
+            if !validate_guild_tag(&request.guild_tag, &request.guild_name)
+                || !validate_guild_name(&request.guild_name)
+                || !passes_word_filter(&request.guild_name)
             {
                 player.send_guild_reply(GuildReply::NotApproved);
                 return;
@@ -225,10 +231,16 @@ impl Player {
                 None => return,
             };
 
-            if !validate_guild_tag(&create.guild_tag)
+            if !validate_guild_tag(&create.guild_tag, &create.guild_name)
                 || !validate_guild_name(&create.guild_name)
-                || !validate_guild_description(&create.description)
+                || !passes_word_filter(&create.guild_name)
             {
+                // The original's Create path validates silently; only the
+                // Request path answers NotApproved.
+                return;
+            }
+
+            if !validate_guild_description(&create.description) {
                 player.send_guild_reply(GuildReply::NotApproved);
                 return;
             }
@@ -329,7 +341,7 @@ impl Player {
                 None => return,
             };
 
-            if character.guild_rank.unwrap() > 1 {
+            if !can_recruit(character.guild_rank) {
                 return;
             }
 
@@ -338,7 +350,7 @@ impl Player {
                 None => return,
             };
 
-            let guild_bank = get_guild_bank(&db, character.guild_tag.as_ref().unwrap()).await;
+            let guild_bank = get_guild_bank(&db, tag).await;
             if guild_bank < SETTINGS.load().guild.recruit_cost {
                 player.send(
                     PacketAction::Reply,
@@ -403,6 +415,7 @@ impl Player {
 
         let player_id = self.id;
         let world = self.world.clone();
+        let db = self.db.clone();
 
         tokio::spawn(async move {
             let character = match map.get_character(player_id).await {
@@ -423,8 +436,8 @@ impl Player {
                 return;
             }
 
-            match world.get_character_by_name(&packet.member_name).await {
-                Ok(member) => {
+            match get_online_character_by_name(&world, &packet.member_name).await {
+                Some(member) => {
                     if member.guild_tag != character.guild_tag {
                         player.send_guild_reply(GuildReply::RemoveNotMember);
                         return;
@@ -435,24 +448,65 @@ impl Player {
                         return;
                     }
 
-                    let member_map = match world.get_map(member.map_id).await {
-                        Ok(map) => map,
-                        Err(_) => {
+                    let member_map = match registry::get_map(member.map_id) {
+                        Some(map) => map,
+                        None => {
                             tracing::error!("Error getting map {}", member.map_id);
                             return;
                         }
                     };
 
-                    member_map.kick_from_guild(member.player_id.unwrap());
+                    let member_player_id = match member.player_id {
+                        Some(player_id) => player_id,
+                        None => return,
+                    };
+                    member_map.kick_from_guild(member_player_id);
 
                     // TODO: Guild announce
                     // self.world.guild_announcement(guild_id, "Blah was kicked from the guild")
 
                     player.send_guild_reply(GuildReply::Removed);
                 }
-                Err(_) => {
-                    // TODO: Offline kick
-                    player.send_server_message("Offline kicking not currently supported");
+                None => {
+                    // The original kicks an offline member through the database
+                    // (Packets.cpp:6518-6541).
+                    let guild_tag = match character.guild_tag.as_ref() {
+                        Some(guild_tag) => guild_tag,
+                        None => return,
+                    };
+
+                    let member_rank = match db
+                        .query_int(&insert_params(
+                            include_str!("../../../sql/get_character_guild_rank.sql"),
+                            &[("name", &packet.member_name), ("guild_tag", guild_tag)],
+                        ))
+                        .await
+                    {
+                        Ok(Some(rank)) => rank,
+                        Ok(None) => return,
+                        Err(e) => {
+                            tracing::error!("Error getting character guild rank: {}", e);
+                            return;
+                        }
+                    };
+
+                    if member_rank == 1 {
+                        player.send_guild_reply(GuildReply::RemoveLeader);
+                        return;
+                    }
+
+                    if let Err(e) = db
+                        .execute(&insert_params(
+                            include_str!("../../../sql/remove_character_from_guild.sql"),
+                            &[("name", &packet.member_name), ("guild_tag", guild_tag)],
+                        ))
+                        .await
+                    {
+                        tracing::error!("Error removing character from guild: {}", e);
+                        return;
+                    }
+
+                    player.send_guild_reply(GuildReply::Removed);
                 }
             }
         });
@@ -518,6 +572,11 @@ impl Player {
                 }
             };
 
+            let guild_tag = match character.guild_tag.as_ref() {
+                Some(guild_tag) => guild_tag,
+                None => return,
+            };
+
             let player = match &character.player {
                 Some(player) => player,
                 None => return,
@@ -525,8 +584,7 @@ impl Player {
 
             match packet.info_type {
                 GuildInfoType::Description => {
-                    let description =
-                        get_guild_description(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let description = get_guild_description(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Take,
@@ -535,7 +593,7 @@ impl Player {
                     );
                 }
                 GuildInfoType::Ranks => {
-                    let ranks = get_guild_ranks(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let ranks = get_guild_ranks(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Rank,
@@ -556,8 +614,7 @@ impl Player {
                     );
                 }
                 GuildInfoType::Bank => {
-                    let gold_amount =
-                        get_guild_bank(&db, character.guild_tag.as_ref().unwrap()).await;
+                    let gold_amount = get_guild_bank(&db, guild_tag).await;
 
                     player.send(
                         PacketAction::Sell,
@@ -692,24 +749,17 @@ impl Player {
                 None => return,
             }
 
+            let guild_tag = match character.guild_tag.as_ref() {
+                Some(guild_tag) => guild_tag,
+                None => return,
+            };
+
             match info_type_data {
                 GuildAgreeClientPacketInfoTypeData::Description(description) => {
-                    update_guild_description(
-                        player,
-                        character.guild_tag.as_ref().unwrap(),
-                        description.description,
-                        &db,
-                    )
-                    .await
+                    update_guild_description(player, guild_tag, description.description, &db).await
                 }
                 GuildAgreeClientPacketInfoTypeData::Ranks(ranks) => {
-                    update_guild_ranks(
-                        player,
-                        character.guild_tag.as_ref().unwrap(),
-                        ranks.ranks,
-                        &db,
-                    )
-                    .await
+                    update_guild_ranks(player, guild_tag, ranks.ranks, &db).await
                 }
             }
         });
@@ -803,17 +853,52 @@ impl Player {
                 None => return,
             };
 
-            let target_character = match world.get_character_by_name(&packet.member_name).await {
-                Ok(character) => character,
-                Err(_) => {
-                    player.send_server_message("Offline rank updating not currently supported");
-                    return;
-                    // TODO: handle offline
-                    /* self.assign_guild_rank_offline(guild_tag, member_name, rank, rank_str)
-                        .await;
-                    return; */
-                }
-            };
+            let target_character =
+                match get_online_character_by_name(&world, &packet.member_name).await {
+                    Some(character) => character,
+                    None => {
+                        // The original changes an offline member's rank in the database
+                        // (Packets.cpp:6492-6515).
+                        let member_rank = match db
+                            .query_int(&insert_params(
+                                include_str!("../../../sql/get_character_guild_rank.sql"),
+                                &[("name", &packet.member_name), ("guild_tag", guild_tag)],
+                            ))
+                            .await
+                        {
+                            Ok(Some(rank)) => rank,
+                            Ok(None) => return,
+                            Err(e) => {
+                                tracing::error!("Error getting character guild rank: {}", e);
+                                return;
+                            }
+                        };
+
+                        if member_rank == 1 {
+                            player.send_guild_reply(GuildReply::RankingLeader);
+                            return;
+                        }
+
+                        if let Err(e) = db
+                            .execute(&insert_params(
+                                include_str!("../../../sql/update_character_guild_rank.sql"),
+                                &[
+                                    ("guild_rank", &packet.rank),
+                                    ("guild_rank_string", rank_str),
+                                    ("name", &packet.member_name),
+                                    ("guild_tag", guild_tag),
+                                ],
+                            ))
+                            .await
+                        {
+                            tracing::error!("Error updating character guild rank: {}", e);
+                            return;
+                        }
+
+                        player.send_guild_reply(GuildReply::Updated);
+                        return;
+                    }
+                };
 
             let target_guild_tag = match target_character.guild_tag {
                 Some(ref guild_tag) => guild_tag,
@@ -830,15 +915,19 @@ impl Player {
                 return;
             }
 
-            let map = match world.get_map(target_character.map_id).await {
-                Ok(map) => map,
-                Err(e) => {
-                    tracing::error!("Error getting map: {}", e);
+            let map = match registry::get_map(target_character.map_id) {
+                Some(map) => map,
+                None => {
+                    tracing::error!("Error getting map {}", target_character.map_id);
                     return;
                 }
             };
 
-            map.update_guild_rank(target_character.player_id.unwrap(), packet.rank, rank_str);
+            let target_player_id = match target_character.player_id {
+                Some(player_id) => player_id,
+                None => return,
+            };
+            map.update_guild_rank(target_player_id, packet.rank, rank_str);
 
             player.send_guild_reply(GuildReply::Updated);
         });
@@ -1137,6 +1226,15 @@ impl Player {
                 if leader_count == 1 {
                     player.send_server_message("You are the last leader and cannot leave the guild. You must promote someone else to leader first.");
 
+                    let guild_name = match character.guild_name.clone() {
+                        Some(guild_name) => guild_name,
+                        None => return,
+                    };
+                    let rank_name = match character.guild_rank_string.clone() {
+                        Some(rank_name) => rank_name,
+                        None => return,
+                    };
+
                     // This is dumb but it tricks the v28 client into keeping you in your guild
                     player.send(
                         PacketAction::Agree,
@@ -1144,8 +1242,8 @@ impl Player {
                         &GuildAgreeServerPacket {
                             recruiter_id: player_id,
                             guild_tag: guild_tag.to_owned(),
-                            guild_name: character.guild_name.unwrap().clone(),
-                            rank_name: character.guild_rank_string.unwrap().clone(),
+                            guild_name,
+                            rank_name,
                         },
                     );
 
@@ -1255,6 +1353,20 @@ impl Player {
             PacketAction::Remove => self.guild_remove(reader),
             PacketAction::Junk => self.guild_junk(reader),
             _ => tracing::error!("Unhandled packet Guild_{:?}", action),
+        }
+    }
+}
+
+async fn get_online_character_by_name(world: &WorldHandle, name: &str) -> Option<Box<Character>> {
+    match world.get_character_by_name(name).await {
+        Ok(character) => Some(character),
+        Err(_) => {
+            let lowercase = name.to_lowercase();
+            if lowercase == name {
+                None
+            } else {
+                world.get_character_by_name(&lowercase).await.ok()
+            }
         }
     }
 }

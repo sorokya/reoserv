@@ -13,6 +13,7 @@ use eolib::{
                 RecoverReplyServerPacket, RecoverTargetGroupServerPacket,
             },
         },
+        r#pub::server::DropRecord,
     },
 };
 use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with_context};
@@ -20,7 +21,7 @@ use evalexpr::{DefaultNumericTypes, HashMapContext, context_map, eval_float_with
 use crate::{
     DROP_DB, FORMULAS, GLOBAL_DROPS, NPC_DB, SETTINGS,
     deep::{BossPingServerPacket, FAMILY_BOSS},
-    map::Item,
+    map::{Item, QUERY_RADIUS},
     utils::in_client_range,
 };
 
@@ -35,6 +36,18 @@ struct ExpGain {
 }
 
 impl Map {
+    /// Counts a kill toward the day's `max_kills` limit and returns the
+    /// experience it earns (0 once the limit is passed).
+    fn kill_limited_experience(&mut self, player_id: i32, experience: i32) -> i32 {
+        let max_kills = SETTINGS.load().world.max_kills;
+        let name = match self.characters.get(&player_id) {
+            Some(character) => character.name.clone(),
+            None => return experience,
+        };
+
+        self.world.record_kill(&name, max_kills, experience)
+    }
+
     pub fn attack_npc_reply(
         &mut self,
         player_id: i32,
@@ -153,9 +166,14 @@ impl Map {
 
             let buf = writer.to_byte_array();
 
-            for player in self.characters.values().filter_map(|c| {
-                if c.is_deep && in_client_range(&c.coords, &npc.coords) {
-                    c.player.as_ref()
+            let mut npc_player_ids = Vec::new();
+            self.nearby_character_ids(&npc.coords, QUERY_RADIUS, &mut npc_player_ids);
+
+            for player in npc_player_ids.iter().filter_map(|player_id| {
+                let character = self.characters.get(player_id)?;
+
+                if character.is_deep && in_client_range(&character.coords, &npc.coords) {
+                    character.player.as_ref()
                 } else {
                     None
                 }
@@ -229,6 +247,7 @@ impl Map {
             };
 
             for member_id in members_on_map {
+                let experience = self.kill_limited_experience(*member_id, experience);
                 let (leveled_up, level, total_experience, experience_gained) =
                     self.give_experience(*member_id, experience);
                 exp_gains.push(ExpGain {
@@ -240,8 +259,9 @@ impl Map {
                 });
             }
         } else {
+            let experience = self.kill_limited_experience(killer_player_id, npc_data.experience);
             let (leveled_up, level, total_experience, experience_gained) =
-                self.give_experience(killer_player_id, npc_data.experience);
+                self.give_experience(killer_player_id, experience);
             exp_gains.push(ExpGain {
                 player_id: killer_player_id,
                 leveled_up,
@@ -251,7 +271,12 @@ impl Map {
             });
         }
 
-        let drop = get_drop(&mut self.rng, killer_player_id, npc_id, &npc_coords);
+        let max_items = SETTINGS.load().map.max_items;
+        let drop = if max_items > 0 && self.items.len() >= max_items as usize {
+            None
+        } else {
+            get_drop(&mut self.rng, killer_player_id, npc_id, &npc_coords)
+        };
 
         let (drop_index, drop_item_id, drop_amount) = match drop {
             Some(drop) => {
@@ -306,7 +331,33 @@ impl Map {
                 .collect();
 
             if !party_gains.is_empty() {
-                for (player_id, character) in self.characters.iter() {
+                // Recipients must be near a party member that actually
+                // levelled up, so the union of cells around those members is
+                // a complete superset.
+                let mut gain_coords = Vec::new();
+                for gain in &party_gains {
+                    if gain.level_up > 0
+                        && let Some(gain_character) = self.characters.get(&gain.player_id)
+                    {
+                        gain_coords.push(gain_character.coords);
+                    }
+                }
+
+                let mut nearby_ids = Vec::new();
+                let mut candidate_ids = Vec::new();
+                for coords in &gain_coords {
+                    self.nearby_character_ids(coords, QUERY_RADIUS, &mut nearby_ids);
+                    candidate_ids.extend_from_slice(&nearby_ids);
+                }
+                candidate_ids.sort_unstable();
+                candidate_ids.dedup();
+
+                for player_id in candidate_ids.iter() {
+                    let character = match self.characters.get(player_id) {
+                        Some(character) => character,
+                        None => continue,
+                    };
+
                     if *player_id == killer_player_id || party.members.contains(player_id) {
                         continue;
                     }
@@ -491,9 +542,14 @@ impl Map {
 
             let buf = writer.to_byte_array();
 
-            for player in self.characters.values().filter_map(|c| {
-                if c.is_deep && in_client_range(&c.coords, &npc_coords) {
-                    c.player.as_ref()
+            let mut npc_player_ids = Vec::new();
+            self.nearby_character_ids(&npc_coords, QUERY_RADIUS, &mut npc_player_ids);
+
+            for player in npc_player_ids.iter().filter_map(|player_id| {
+                let character = self.characters.get(player_id)?;
+
+                if character.is_deep && in_client_range(&character.coords, &npc_coords) {
+                    character.player.as_ref()
                 } else {
                     None
                 }
@@ -506,10 +562,10 @@ impl Map {
             }
         }
 
-        for gain in &exp_gains {
-            if let Some(character) = self.characters.get_mut(&gain.player_id) {
-                character.killed_npc(npc_id);
-            }
+        // Kills only count for the player who landed the killing blow, not the
+        // party members who shared the experience (Packets.cpp:9407, 9419).
+        if let Some(character) = self.characters.get_mut(&killer_player_id) {
+            character.killed_npc(npc_id);
         }
     }
 
@@ -575,26 +631,78 @@ fn get_drop(
         drops.extend(drop_npc.drops.iter());
     }
 
-    if !drops.is_empty() {
-        drops.sort_by_key(|a| a.rate);
+    if drops.is_empty() {
+        return None;
+    }
 
-        for drop in drops {
-            let roll = rng.rand_range(0..64000);
-            if roll <= drop.rate as u32 {
-                let amount = rng.rand_range(drop.min_amount as u32..drop.max_amount as u32) as i32;
-                if amount > 0 {
-                    return Some(Item {
-                        index: -1,
-                        id: drop.item_id,
-                        amount,
-                        coords: *npc_coords,
-                        owner: target_player_id,
-                        protected_ticks: SETTINGS.load().world.drop_protect_npc,
-                    });
-                }
-            }
+    // One roll of 0..63999 against the running sum of the rates, in file order.
+    let roll = rng.rand_range(0..63_999);
+    let drop = cumulative_drop(&drops, roll)?;
+
+    if drop.min_amount <= 0 {
+        return None;
+    }
+
+    // random(range + 1) in the original, so the maximum amount is inclusive.
+    let amount = if drop.max_amount > drop.min_amount {
+        rng.rand_range(drop.min_amount as u32..drop.max_amount as u32) as i32
+    } else {
+        drop.min_amount
+    };
+
+    if amount <= 0 {
+        return None;
+    }
+
+    Some(Item {
+        index: -1,
+        id: drop.item_id,
+        amount,
+        coords: *npc_coords,
+        owner: target_player_id,
+        owner_account_id: 0,
+        protected_ticks: SETTINGS.load().world.drop_protect_npc,
+    })
+}
+
+fn cumulative_drop<'a>(drops: &[&'a DropRecord], roll: u32) -> Option<&'a DropRecord> {
+    let mut sum = 0i32;
+
+    for drop in drops {
+        sum = sum.saturating_add(drop.rate);
+        if sum >= roll as i32 {
+            return Some(*drop);
         }
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use eolib::protocol::r#pub::server::DropRecord;
+
+    use super::cumulative_drop;
+
+    fn drop_record(item_id: i32, rate: i32) -> DropRecord {
+        DropRecord {
+            item_id,
+            min_amount: 1,
+            max_amount: 1,
+            rate,
+        }
+    }
+
+    #[test]
+    fn a_single_roll_selects_from_the_running_drop_rate_sum() {
+        let first = drop_record(10, 100);
+        let second = drop_record(20, 200);
+        let drops = vec![&first, &second];
+
+        assert_eq!(cumulative_drop(&drops, 0).unwrap().item_id, 10);
+        assert_eq!(cumulative_drop(&drops, 100).unwrap().item_id, 10);
+        assert_eq!(cumulative_drop(&drops, 101).unwrap().item_id, 20);
+        assert_eq!(cumulative_drop(&drops, 300).unwrap().item_id, 20);
+        assert!(cumulative_drop(&drops, 301).is_none());
+    }
 }

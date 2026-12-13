@@ -14,4 +14,6 @@ SELECT
     weapon
 FROM `characters`
 WHERE
-    account_id = :account_id;
+    account_id = :account_id
+ORDER BY level DESC, id ASC
+LIMIT :limit

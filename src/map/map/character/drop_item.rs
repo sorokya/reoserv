@@ -10,9 +10,40 @@ use eolib::protocol::{
     r#pub::ItemSpecial,
 };
 
-use crate::{ITEM_DB, SETTINGS, utils::get_distance};
+use crate::{ITEM_DB, SETTINGS, map::Item, utils::get_distance};
 
 use super::super::Map;
+
+fn has_ground_item_capacity(item_count: usize, max_items: i32) -> bool {
+    max_items <= 0 || item_count < max_items as usize
+}
+
+fn can_drop_item_at(
+    items: &[Item],
+    player_id: i32,
+    coords: Coords,
+    max_items: i32,
+    max_own_per_tile: i32,
+    refuse_on_protected_tile: bool,
+) -> bool {
+    if !has_ground_item_capacity(items.len(), max_items) {
+        return false;
+    }
+
+    let mut own_on_tile = 0;
+    for item in items.iter().filter(|item| item.coords == coords) {
+        if item.owner == player_id {
+            own_on_tile += 1;
+            if max_own_per_tile > 0 && own_on_tile >= max_own_per_tile {
+                return false;
+            }
+        } else if refuse_on_protected_tile && item.protected_ticks > 0 {
+            return false;
+        }
+    }
+
+    true
+}
 
 impl Map {
     pub fn drop_item(&mut self, player_id: i32, item: ThreeItem, coords: ByteCoords) {
@@ -69,6 +100,18 @@ impl Map {
 
             (amount_to_drop, coords)
         };
+
+        let settings = SETTINGS.load();
+        if !can_drop_item_at(
+            &self.items,
+            player_id,
+            coords,
+            settings.map.max_items,
+            settings.ground_items.max_own_per_tile,
+            settings.ground_items.refuse_on_protected_tile,
+        ) {
+            return;
+        }
 
         {
             let character = match self.characters.get_mut(&player_id) {
@@ -130,5 +173,66 @@ impl Map {
                 coords,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{can_drop_item_at, has_ground_item_capacity};
+    use crate::map::Item;
+    use eolib::protocol::Coords;
+
+    fn item(owner: i32, coords: Coords, protected_ticks: i32) -> Item {
+        Item {
+            index: 1,
+            id: 1,
+            amount: 1,
+            coords,
+            owner,
+            owner_account_id: 0,
+            protected_ticks,
+        }
+    }
+
+    #[test]
+    fn ground_item_capacity_respects_zero_and_limit() {
+        assert!(has_ground_item_capacity(999, 1000));
+        assert!(!has_ground_item_capacity(1000, 1000));
+        assert!(has_ground_item_capacity(usize::MAX, 0));
+    }
+
+    #[test]
+    fn own_items_on_tile_are_limited() {
+        let coords = Coords { x: 1, y: 1 };
+        let nine = (0..9).map(|_| item(7, coords, 0)).collect::<Vec<_>>();
+        let ten = (0..10).map(|_| item(7, coords, 0)).collect::<Vec<_>>();
+
+        assert!(can_drop_item_at(&nine, 7, coords, 1000, 10, true));
+        assert!(!can_drop_item_at(&ten, 7, coords, 1000, 10, true));
+        assert!(can_drop_item_at(&ten, 7, coords, 1000, 0, true));
+    }
+
+    #[test]
+    fn protected_items_from_other_players_block_tile() {
+        let coords = Coords { x: 1, y: 1 };
+        let other_tile = Coords { x: 2, y: 2 };
+        let protected = vec![item(8, coords, 1)];
+        let unprotected = vec![item(8, coords, 0)];
+
+        assert!(!can_drop_item_at(&protected, 7, coords, 1000, 10, true));
+        assert!(can_drop_item_at(&protected, 7, coords, 1000, 10, false));
+        assert!(can_drop_item_at(&protected, 8, coords, 1000, 10, true));
+        assert!(can_drop_item_at(&protected, 7, other_tile, 1000, 10, true));
+        assert!(can_drop_item_at(&unprotected, 7, coords, 1000, 10, true));
+    }
+
+    #[test]
+    fn map_at_capacity_blocks_drops() {
+        let coords = Coords { x: 1, y: 1 };
+        let far_away = Coords { x: 9, y: 9 };
+        let full = (0..1000).map(|_| item(1, far_away, 0)).collect::<Vec<_>>();
+
+        assert!(!can_drop_item_at(&full, 7, coords, 1000, 10, true));
+        assert!(can_drop_item_at(&full, 7, coords, 0, 10, true));
     }
 }

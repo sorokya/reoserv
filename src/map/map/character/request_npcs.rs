@@ -1,6 +1,10 @@
 use eolib::protocol::net::{PacketAction, PacketFamily, server::NpcAgreeServerPacket};
 
-use crate::deep::{BossPingServerPacket, FAMILY_BOSS};
+use crate::{
+    deep::{BossPingServerPacket, FAMILY_BOSS},
+    map::Npc,
+    utils::{MAX_NEARBY_NPCS, take_nearest},
+};
 
 use super::super::Map;
 
@@ -12,22 +16,27 @@ impl Map {
         };
 
         if let Some(player) = character.player.as_ref() {
+            let nearby_npcs: Vec<&Npc> = self
+                .npcs
+                .iter()
+                .filter(|npc| npc.alive && npc_indexes.contains(&npc.index))
+                .collect();
+
+            let nearby_npcs = take_nearest(
+                &character.coords,
+                nearby_npcs,
+                MAX_NEARBY_NPCS,
+                |npc| npc.coords,
+                |_| false,
+            )
+            .into_iter()
+            .map(|npc| npc.to_map_info())
+            .collect();
+
             player.send(
                 PacketAction::Agree,
                 PacketFamily::Npc,
-                &NpcAgreeServerPacket {
-                    npcs: self
-                        .npcs
-                        .iter()
-                        .filter_map(|npc| {
-                            if npc.alive && npc_indexes.contains(&npc.index) {
-                                Some(npc.to_map_info())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect(),
-                },
+                &NpcAgreeServerPacket { npcs: nearby_npcs },
             );
 
             if character.is_deep {

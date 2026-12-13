@@ -20,6 +20,28 @@ impl DbTransaction for SaveCharacterTransaction {
     }
 }
 
+pub struct SaveCharactersTransaction {
+    characters: Vec<Character>,
+}
+
+impl SaveCharactersTransaction {
+    pub fn new(characters: Vec<Character>) -> Self {
+        Self { characters }
+    }
+}
+
+impl DbTransaction for SaveCharactersTransaction {
+    fn run<'a>(self: Box<Self>, db: &'a mut Db) -> TransactionFuture<'a> {
+        Box::pin(async move {
+            for character in &self.characters {
+                character.update_in_transaction(db).await?;
+            }
+
+            Ok(())
+        })
+    }
+}
+
 impl Character {
     async fn update_in_transaction(&self, db: &mut Db) -> anyhow::Result<()> {
         let old_items = db
@@ -128,6 +150,9 @@ impl Character {
                 ("experience", &self.experience),
                 ("hp", &(self.hp as u32)),
                 ("tp", &(self.tp as u32)),
+                ("base_hp", &(self.base_hp as u32)),
+                ("base_tp", &(self.base_tp as u32)),
+                ("base_sp", &(self.base_sp as u32)),
                 ("strength", &(self.base_strength as u32)),
                 ("intelligence", &(self.base_intelligence as u32)),
                 ("wisdom", &(self.base_wisdom as u32)),

@@ -12,10 +12,24 @@ pub struct Server {
     pub max_connections: i32,
     #[serde(default = "default_server_max_players")]
     pub max_players: i32,
+    #[serde(default = "default_server_reserved_ips")]
+    pub reserved_ips: Vec<String>,
+    #[serde(default = "default_server_spy_and_light_guide_flood_rate")]
+    pub spy_and_light_guide_flood_rate: i32,
+    #[serde(default = "default_server_guardian_flood_rate")]
+    pub guardian_flood_rate: i32,
+    #[serde(default = "default_server_game_master_flood_rate")]
+    pub game_master_flood_rate: i32,
+    #[serde(default = "default_server_high_game_master_flood_rate")]
+    pub high_game_master_flood_rate: i32,
+    #[serde(default = "default_server_max_packet_length")]
+    pub max_packet_length: usize,
     #[serde(default = "default_server_max_connections_per_ip")]
     pub max_connections_per_ip: i32,
     #[serde(default = "default_server_ip_reconnect_limit")]
     pub ip_reconnect_limit: i32,
+    #[serde(default = "default_server_malformed_packet_block")]
+    pub malformed_packet_block: i32,
     #[serde(default = "default_server_hangup_delay")]
     pub hangup_delay: i32,
     #[serde(default = "default_server_max_login_attempts")]
@@ -53,11 +67,32 @@ fn default_server_max_connections() -> i32 {
 fn default_server_max_players() -> i32 {
     200
 }
+fn default_server_reserved_ips() -> Vec<String> {
+    Vec::new()
+}
+fn default_server_spy_and_light_guide_flood_rate() -> i32 {
+    10
+}
+fn default_server_guardian_flood_rate() -> i32 {
+    10
+}
+fn default_server_game_master_flood_rate() -> i32 {
+    10
+}
+fn default_server_high_game_master_flood_rate() -> i32 {
+    10
+}
+fn default_server_max_packet_length() -> usize {
+    300
+}
 fn default_server_max_connections_per_ip() -> i32 {
     3
 }
 fn default_server_ip_reconnect_limit() -> i32 {
-    10
+    12
+}
+fn default_server_malformed_packet_block() -> i32 {
+    30
 }
 fn default_server_hangup_delay() -> i32 {
     10
@@ -66,7 +101,7 @@ fn default_server_max_login_attempts() -> i32 {
     3
 }
 fn default_server_ping_rate() -> i32 {
-    60
+    20
 }
 fn default_server_enforce_sequence() -> bool {
     true
@@ -98,8 +133,15 @@ impl Default for Server {
             websocket_port: default_server_websocket_port(),
             max_connections: default_server_max_connections(),
             max_players: default_server_max_players(),
+            reserved_ips: default_server_reserved_ips(),
+            spy_and_light_guide_flood_rate: default_server_spy_and_light_guide_flood_rate(),
+            guardian_flood_rate: default_server_guardian_flood_rate(),
+            game_master_flood_rate: default_server_game_master_flood_rate(),
+            high_game_master_flood_rate: default_server_high_game_master_flood_rate(),
+            max_packet_length: default_server_max_packet_length(),
             max_connections_per_ip: default_server_max_connections_per_ip(),
             ip_reconnect_limit: default_server_ip_reconnect_limit(),
+            malformed_packet_block: default_server_malformed_packet_block(),
             hangup_delay: default_server_hangup_delay(),
             max_login_attempts: default_server_max_login_attempts(),
             ping_rate: default_server_ping_rate(),
@@ -128,6 +170,10 @@ pub struct Database {
     pub username: String,
     #[serde(default = "default_database_password")]
     pub password: String,
+    #[serde(default = "default_database_pool_size")]
+    pub pool_size: usize,
+    #[serde(default = "default_database_background_pool_size")]
+    pub background_pool_size: usize,
 }
 
 fn default_database_driver() -> String {
@@ -148,6 +194,12 @@ fn default_database_username() -> String {
 fn default_database_password() -> String {
     "reoserv".to_string()
 }
+fn default_database_pool_size() -> usize {
+    4
+}
+fn default_database_background_pool_size() -> usize {
+    1
+}
 
 impl Default for Database {
     fn default() -> Self {
@@ -158,6 +210,8 @@ impl Default for Database {
             name: default_database_name(),
             username: default_database_username(),
             password: default_database_password(),
+            pool_size: default_database_pool_size(),
+            background_pool_size: default_database_background_pool_size(),
         }
     }
 }
@@ -221,7 +275,7 @@ pub struct Character {
 }
 
 fn default_character_min_name_length() -> usize {
-    3
+    4
 }
 fn default_character_max_name_length() -> usize {
     12
@@ -346,6 +400,8 @@ pub struct World {
     pub chest_spawn_rate: i32,
     #[serde(default = "default_world_exp_multiplier")]
     pub exp_multiplier: i32,
+    #[serde(default = "default_world_max_kills")]
+    pub max_kills: i32,
     #[serde(default = "default_world_stat_points_per_level")]
     pub stat_points_per_level: i32,
     #[serde(default = "default_world_skill_points_per_level")]
@@ -366,8 +422,6 @@ pub struct World {
     pub drain_tp_damage: f32,
     #[serde(default = "default_world_warp_suck_rate")]
     pub warp_suck_rate: i32,
-    #[serde(default = "default_world_ghost_rate")]
-    pub ghost_rate: i32,
     #[serde(default = "default_world_info_reveals_drops")]
     pub info_reveals_drops: bool,
     #[serde(default = "default_world_usage_rate")]
@@ -378,22 +432,25 @@ fn default_world_drop_distance() -> i32 {
     2
 }
 fn default_world_drop_protect_player() -> i32 {
-    5
+    6
 }
 fn default_world_drop_protect_npc() -> i32 {
-    30
+    61
 }
 fn default_world_recover_rate() -> i32 {
-    720
+    488
 }
 fn default_world_npc_recover_rate() -> i32 {
-    840
+    1128
 }
 fn default_world_chest_spawn_rate() -> i32 {
     480
 }
 fn default_world_exp_multiplier() -> i32 {
     1
+}
+fn default_world_max_kills() -> i32 {
+    0
 }
 fn default_world_stat_points_per_level() -> i32 {
     3
@@ -425,9 +482,6 @@ fn default_world_drain_tp_damage() -> f32 {
 fn default_world_warp_suck_rate() -> i32 {
     15
 }
-fn default_world_ghost_rate() -> i32 {
-    5
-}
 fn default_world_info_reveals_drops() -> bool {
     true
 }
@@ -445,6 +499,7 @@ impl Default for World {
             npc_recover_rate: default_world_npc_recover_rate(),
             chest_spawn_rate: default_world_chest_spawn_rate(),
             exp_multiplier: default_world_exp_multiplier(),
+            max_kills: default_world_max_kills(),
             stat_points_per_level: default_world_stat_points_per_level(),
             skill_points_per_level: default_world_skill_points_per_level(),
             tick_rate: default_world_tick_rate(),
@@ -455,7 +510,6 @@ impl Default for World {
             drain_hp_damage: default_world_drain_hp_damage(),
             drain_tp_damage: default_world_drain_tp_damage(),
             warp_suck_rate: default_world_warp_suck_rate(),
-            ghost_rate: default_world_ghost_rate(),
             info_reveals_drops: default_world_info_reveals_drops(),
             usage_rate: default_world_usage_rate(),
         }
@@ -492,8 +546,12 @@ pub struct NPCs {
     pub instant_spawn: bool,
     #[serde(default = "default_npcs_freeze_on_empty_map")]
     pub freeze_on_empty_map: bool,
+    #[serde(default = "default_npcs_aggro_distance")]
+    pub aggro_distance: i32,
     #[serde(default = "default_npcs_chase_distance")]
     pub chase_distance: i32,
+    #[serde(default = "default_npcs_max_chasers")]
+    pub max_chasers: i32,
     #[serde(default = "default_npcs_bored_timer")]
     pub bored_timer: i32,
     #[serde(default = "default_npcs_act_rate")]
@@ -512,6 +570,8 @@ pub struct NPCs {
     pub speed_5: i32,
     #[serde(default = "default_npcs_speed_6")]
     pub speed_6: i32,
+    #[serde(default = "default_npcs_speed_7")]
+    pub speed_7: i32,
     #[serde(default = "default_npcs_talk_rate")]
     pub talk_rate: i32,
 }
@@ -523,7 +583,13 @@ fn default_npcs_freeze_on_empty_map() -> bool {
     true
 }
 fn default_npcs_chase_distance() -> i32 {
-    10
+    16
+}
+fn default_npcs_aggro_distance() -> i32 {
+    11
+}
+fn default_npcs_max_chasers() -> i32 {
+    2
 }
 fn default_npcs_bored_timer() -> i32 {
     240
@@ -552,6 +618,9 @@ fn default_npcs_speed_5() -> i32 {
 fn default_npcs_speed_6() -> i32 {
     120
 }
+fn default_npcs_speed_7() -> i32 {
+    240
+}
 fn default_npcs_talk_rate() -> i32 {
     300
 }
@@ -561,7 +630,9 @@ impl Default for NPCs {
         Self {
             instant_spawn: default_npcs_instant_spawn(),
             freeze_on_empty_map: default_npcs_freeze_on_empty_map(),
+            aggro_distance: default_npcs_aggro_distance(),
             chase_distance: default_npcs_chase_distance(),
+            max_chasers: default_npcs_max_chasers(),
             bored_timer: default_npcs_bored_timer(),
             act_rate: default_npcs_act_rate(),
             speed_0: default_npcs_speed_0(),
@@ -571,6 +642,7 @@ impl Default for NPCs {
             speed_4: default_npcs_speed_4(),
             speed_5: default_npcs_speed_5(),
             speed_6: default_npcs_speed_6(),
+            speed_7: default_npcs_speed_7(),
             talk_rate: default_npcs_talk_rate(),
         }
     }
@@ -625,6 +697,16 @@ impl Default for Sln {
 pub struct Bank {
     #[serde(default = "default_bank_max_item_amount")]
     pub max_item_amount: i32,
+    #[serde(default = "default_bank_max_deposit_amount")]
+    pub max_deposit_amount: i32,
+    #[serde(default = "default_bank_max_size")]
+    pub max_size: i32,
+    #[serde(default = "default_bank_allow_gold_deposit")]
+    pub allow_gold_deposit: bool,
+    #[serde(default = "default_bank_take_whole_stack")]
+    pub take_whole_stack: bool,
+    #[serde(default = "default_bank_cap_new_stack")]
+    pub cap_new_stack: bool,
     #[serde(default = "default_bank_base_size")]
     pub base_size: i32,
     #[serde(default = "default_bank_size_step")]
@@ -638,7 +720,22 @@ pub struct Bank {
 }
 
 fn default_bank_max_item_amount() -> i32 {
+    120
+}
+fn default_bank_max_deposit_amount() -> i32 {
     200
+}
+fn default_bank_max_size() -> i32 {
+    60
+}
+fn default_bank_allow_gold_deposit() -> bool {
+    false
+}
+fn default_bank_take_whole_stack() -> bool {
+    true
+}
+fn default_bank_cap_new_stack() -> bool {
+    false
 }
 fn default_bank_base_size() -> i32 {
     25
@@ -660,6 +757,11 @@ impl Default for Bank {
     fn default() -> Self {
         Self {
             max_item_amount: default_bank_max_item_amount(),
+            max_deposit_amount: default_bank_max_deposit_amount(),
+            max_size: default_bank_max_size(),
+            allow_gold_deposit: default_bank_allow_gold_deposit(),
+            take_whole_stack: default_bank_take_whole_stack(),
+            cap_new_stack: default_bank_cap_new_stack(),
             base_size: default_bank_base_size(),
             size_step: default_bank_size_step(),
             max_upgrades: default_bank_max_upgrades(),
@@ -681,6 +783,8 @@ pub struct Limits {
     pub max_chest: i32,
     #[serde(default = "default_limits_max_party_size")]
     pub max_party_size: i32,
+    #[serde(default = "default_limits_max_shop_transaction")]
+    pub max_shop_transaction: i32,
 }
 
 fn default_limits_max_bank_gold() -> i32 {
@@ -698,6 +802,9 @@ fn default_limits_max_chest() -> i32 {
 fn default_limits_max_party_size() -> i32 {
     9
 }
+fn default_limits_max_shop_transaction() -> i32 {
+    100
+}
 
 impl Default for Limits {
     fn default() -> Self {
@@ -707,6 +814,137 @@ impl Default for Limits {
             max_trade: default_limits_max_trade(),
             max_chest: default_limits_max_chest(),
             max_party_size: default_limits_max_party_size(),
+            max_shop_transaction: default_limits_max_shop_transaction(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Moderation {
+    #[serde(default = "default_moderation_protected_min_level")]
+    pub protected_min_level: i32,
+}
+
+fn default_moderation_protected_min_level() -> i32 {
+    5
+}
+
+impl Default for Moderation {
+    fn default() -> Self {
+        Self {
+            protected_min_level: default_moderation_protected_min_level(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Admin {
+    #[serde(default = "default_admin_hide_hidden_admins")]
+    pub hide_hidden_admins: bool,
+    #[serde(default = "default_admin_quake_own_map_only")]
+    pub quake_own_map_only: bool,
+    #[serde(default = "default_admin_quake_random_strength")]
+    pub quake_random_strength: bool,
+    #[serde(default = "default_admin_notice_scope")]
+    pub notice_scope: NoticeScope,
+    #[serde(default = "default_admin_free_jailed_only")]
+    pub free_jailed_only: bool,
+    #[serde(default = "default_admin_mute_target_only")]
+    pub mute_target_only: bool,
+    #[serde(default = "default_admin_warp_to_me_facing_tile")]
+    pub warp_to_me_facing_tile: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeScope {
+    MapAndAdmins,
+    Global,
+}
+
+fn default_admin_hide_hidden_admins() -> bool {
+    true
+}
+fn default_admin_quake_own_map_only() -> bool {
+    true
+}
+fn default_admin_quake_random_strength() -> bool {
+    true
+}
+fn default_admin_notice_scope() -> NoticeScope {
+    NoticeScope::MapAndAdmins
+}
+fn default_admin_free_jailed_only() -> bool {
+    true
+}
+fn default_admin_mute_target_only() -> bool {
+    true
+}
+fn default_admin_warp_to_me_facing_tile() -> bool {
+    true
+}
+
+impl Default for Admin {
+    fn default() -> Self {
+        Self {
+            hide_hidden_admins: default_admin_hide_hidden_admins(),
+            quake_own_map_only: default_admin_quake_own_map_only(),
+            quake_random_strength: default_admin_quake_random_strength(),
+            notice_scope: default_admin_notice_scope(),
+            free_jailed_only: default_admin_free_jailed_only(),
+            mute_target_only: default_admin_mute_target_only(),
+            warp_to_me_facing_tile: default_admin_warp_to_me_facing_tile(),
+        }
+    }
+}
+
+impl Admin {
+    /// Whether a hidden character is hidden from everyone else too. With
+    /// `hide_hidden_admins` off, hidden characters stay in online lists, find
+    /// and whispers, as reoserv did before.
+    pub fn hides_online(&self, hidden: bool) -> bool {
+        self.hide_hidden_admins && hidden
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Chat {
+    #[serde(default = "default_chat_local_budget")]
+    pub local_budget: i32,
+    #[serde(default = "default_chat_global_budget")]
+    pub global_budget: i32,
+    #[serde(default = "default_chat_budget_window")]
+    pub budget_window: i32,
+    #[serde(default = "default_chat_max_length")]
+    pub max_length: usize,
+    #[serde(default = "default_chat_global_ascii_only")]
+    pub global_ascii_only: bool,
+}
+
+fn default_chat_local_budget() -> i32 {
+    30
+}
+fn default_chat_global_budget() -> i32 {
+    3
+}
+fn default_chat_budget_window() -> i32 {
+    61
+}
+fn default_chat_max_length() -> usize {
+    128
+}
+fn default_chat_global_ascii_only() -> bool {
+    true
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Self {
+            local_budget: default_chat_local_budget(),
+            global_budget: default_chat_global_budget(),
+            budget_window: default_chat_budget_window(),
+            max_length: default_chat_max_length(),
+            global_ascii_only: default_chat_global_ascii_only(),
         }
     }
 }
@@ -790,10 +1028,10 @@ fn default_board_max_posts() -> i32 {
     20
 }
 fn default_board_max_user_posts() -> i32 {
-    6
+    2
 }
 fn default_board_max_recent_posts() -> i32 {
-    2
+    0
 }
 fn default_board_recent_post_time() -> i32 {
     30
@@ -802,7 +1040,7 @@ fn default_board_max_subject_length() -> i32 {
     32
 }
 fn default_board_max_post_length() -> i32 {
-    2048
+    1200
 }
 fn default_board_date_posts() -> bool {
     true
@@ -826,6 +1064,24 @@ impl Default for Board {
             date_posts: default_board_date_posts(),
             admin_board: default_board_admin_board(),
             admin_max_posts: default_board_admin_max_posts(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Quests {
+    #[serde(default = "default_quests_max_active")]
+    pub max_active: usize,
+}
+
+fn default_quests_max_active() -> usize {
+    10
+}
+
+impl Default for Quests {
+    fn default() -> Self {
+        Self {
+            max_active: default_quests_max_active(),
         }
     }
 }
@@ -864,6 +1120,8 @@ pub struct Map {
     pub door_close_rate: i32,
     #[serde(default = "default_map_max_items")]
     pub max_items: i32,
+    #[serde(default = "default_map_send_hidden_players")]
+    pub send_hidden_players: bool,
 }
 
 fn default_map_quakes() -> Vec<Quake> {
@@ -895,10 +1153,13 @@ fn default_map_quakes() -> Vec<Quake> {
     ]
 }
 fn default_map_door_close_rate() -> i32 {
-    3
+    2
 }
 fn default_map_max_items() -> i32 {
-    250
+    1000
+}
+fn default_map_send_hidden_players() -> bool {
+    false
 }
 
 impl Default for Map {
@@ -907,6 +1168,49 @@ impl Default for Map {
             quakes: default_map_quakes(),
             door_close_rate: default_map_door_close_rate(),
             max_items: default_map_max_items(),
+            send_hidden_players: default_map_send_hidden_players(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GroundItems {
+    #[serde(default = "default_ground_items_drop_budget")]
+    pub drop_budget: i32,
+    #[serde(default = "default_ground_items_budget_window")]
+    pub budget_window: i32,
+    #[serde(default = "default_ground_items_max_own_per_tile")]
+    pub max_own_per_tile: i32,
+    #[serde(default = "default_ground_items_refuse_on_protected_tile")]
+    pub refuse_on_protected_tile: bool,
+    #[serde(default = "default_ground_items_cleanup_oldest")]
+    pub cleanup_oldest: bool,
+}
+
+fn default_ground_items_drop_budget() -> i32 {
+    20
+}
+fn default_ground_items_budget_window() -> i32 {
+    61
+}
+fn default_ground_items_max_own_per_tile() -> i32 {
+    10
+}
+fn default_ground_items_refuse_on_protected_tile() -> bool {
+    true
+}
+fn default_ground_items_cleanup_oldest() -> bool {
+    false
+}
+
+impl Default for GroundItems {
+    fn default() -> Self {
+        Self {
+            drop_budget: default_ground_items_drop_budget(),
+            budget_window: default_ground_items_budget_window(),
+            max_own_per_tile: default_ground_items_max_own_per_tile(),
+            refuse_on_protected_tile: default_ground_items_refuse_on_protected_tile(),
+            cleanup_oldest: default_ground_items_cleanup_oldest(),
         }
     }
 }
@@ -1025,8 +1329,14 @@ pub struct Guild {
     pub min_tag_length: usize,
     #[serde(default = "default_guild_max_tag_length")]
     pub max_tag_length: usize,
+    #[serde(default = "default_guild_min_name_length")]
+    pub min_name_length: usize,
     #[serde(default = "default_guild_max_name_length")]
     pub max_name_length: usize,
+    #[serde(default = "default_guild_tag_matches_name")]
+    pub tag_matches_name: bool,
+    #[serde(default = "default_guild_reserved_tags")]
+    pub reserved_tags: Vec<String>,
     #[serde(default = "default_guild_max_description_length")]
     pub max_description_length: usize,
     #[serde(default = "default_guild_max_rank_length")]
@@ -1058,8 +1368,23 @@ fn default_guild_min_tag_length() -> usize {
 fn default_guild_max_tag_length() -> usize {
     3
 }
+fn default_guild_min_name_length() -> usize {
+    4
+}
 fn default_guild_max_name_length() -> usize {
     24
+}
+fn default_guild_tag_matches_name() -> bool {
+    true
+}
+fn default_guild_reserved_tags() -> Vec<String> {
+    [
+        "GM", "HGM", "GOD", "ADM", "SUK", "SUX", "ASS", "FUK", "BRA", "FUC", "SEX", "CUM", "HOE",
+        "TIT", "HO", "FU", "KKK", "XXX",
+    ]
+    .iter()
+    .map(|tag| tag.to_string())
+    .collect()
 }
 fn default_guild_max_description_length() -> usize {
     240
@@ -1091,7 +1416,10 @@ impl Default for Guild {
             recruit_cost: default_guild_recruit_cost(),
             min_tag_length: default_guild_min_tag_length(),
             max_tag_length: default_guild_max_tag_length(),
+            min_name_length: default_guild_min_name_length(),
             max_name_length: default_guild_max_name_length(),
+            tag_matches_name: default_guild_tag_matches_name(),
+            reserved_tags: default_guild_reserved_tags(),
             max_description_length: default_guild_max_description_length(),
             max_rank_length: default_guild_max_rank_length(),
             default_leader_rank_name: default_guild_default_leader_rank_name(),
@@ -1205,6 +1533,12 @@ pub struct Items {
     pub infinite_use_items: Vec<i32>,
     #[serde(default)]
     pub protected_items: Vec<i32>,
+    #[serde(default = "default_items_soft_weight_cap")]
+    pub soft_weight_cap: bool,
+}
+
+fn default_items_soft_weight_cap() -> bool {
+    false
 }
 
 #[derive(Debug, Deserialize)]
@@ -1293,9 +1627,13 @@ pub struct Settings {
     #[serde(default)]
     pub board: Board,
     #[serde(default)]
+    pub quests: Quests,
+    #[serde(default)]
     pub chest: Chest,
     #[serde(default)]
     pub map: Map,
+    #[serde(default)]
+    pub ground_items: GroundItems,
     #[serde(default)]
     pub combat: Combat,
     #[serde(default)]
@@ -1316,6 +1654,12 @@ pub struct Settings {
     pub smtp: Smtp,
     #[serde(default)]
     pub auto_pickup: AutoPickup,
+    #[serde(default)]
+    pub moderation: Moderation,
+    #[serde(default)]
+    pub admin: Admin,
+    #[serde(default)]
+    pub chat: Chat,
 }
 
 impl Settings {
@@ -1332,5 +1676,34 @@ impl Settings {
 
     pub fn reload() -> Result<Self, ConfigError> {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Admin, NoticeScope};
+
+    #[test]
+    fn admin_defaults_follow_the_original() {
+        let admin = Admin::default();
+
+        assert!(admin.hide_hidden_admins);
+        assert!(admin.quake_own_map_only);
+        assert!(admin.quake_random_strength);
+        assert_eq!(admin.notice_scope, NoticeScope::MapAndAdmins);
+        assert!(admin.free_jailed_only);
+        assert!(admin.mute_target_only);
+        assert!(admin.warp_to_me_facing_tile);
+    }
+
+    #[test]
+    fn hidden_characters_follow_the_online_option() {
+        let mut admin = Admin::default();
+        assert!(admin.hides_online(true));
+        assert!(!admin.hides_online(false));
+
+        admin.hide_hidden_admins = false;
+        assert!(!admin.hides_online(true));
+        assert!(!admin.hides_online(false));
     }
 }

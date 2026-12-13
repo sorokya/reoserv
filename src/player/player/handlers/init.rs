@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use eolib::{
     data::{EoReader, EoSerialize},
     encrypt::{generate_swap_multiple, server_verification_hash},
@@ -25,13 +27,15 @@ impl Player {
         let request = match InitInitClientPacket::deserialize(&reader) {
             Ok(request) => request,
             Err(e) => {
-                self.close(format!("Failed to deserialize InitInitClientPacket: {}", e))
+                self.close_malformed(format!("Failed to deserialize InitInitClientPacket: {}", e))
                     .await;
                 return;
             }
         };
 
-        if let Some(duration) = self.get_ban_duration().await {
+        self.hdid = Some(request.hdid.clone());
+
+        if let Some(duration) = self.get_ban_duration(&request.hdid).await {
             let _ = self
                 .bus
                 .send(
@@ -155,8 +159,11 @@ impl Player {
         let challenge_response = server_verification_hash(request.challenge);
 
         self.bus.client_enryption_multiple = generate_swap_multiple();
-        self.bus.server_enryption_multiple = generate_swap_multiple();
-        self.state = ClientState::Initialized;
+        let server_enryption_multiple = generate_swap_multiple();
+        self.bus
+            .server_enryption_multiple
+            .store(server_enryption_multiple, Ordering::Relaxed);
+        self.set_state(ClientState::Initialized);
 
         let _ = self
             .bus
@@ -169,7 +176,7 @@ impl Player {
                         InitInitServerPacketReplyCodeDataOk {
                             seq1: sequence_bytes[0] as u8,
                             seq2: sequence_bytes[1] as u8,
-                            server_encryption_multiple: self.bus.server_enryption_multiple,
+                            server_encryption_multiple: server_enryption_multiple,
                             client_encryption_multiple: self.bus.client_enryption_multiple,
                             challenge_response,
                             player_id: self.id,

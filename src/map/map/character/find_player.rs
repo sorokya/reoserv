@@ -1,5 +1,7 @@
 use eolib::protocol::net::{PacketAction, PacketFamily, server::PlayersPongServerPacket};
 
+use crate::SETTINGS;
+
 use super::super::Map;
 
 impl Map {
@@ -14,11 +16,9 @@ impl Map {
             None => return,
         };
 
-        if self
-            .characters
-            .iter()
-            .any(|(_, character)| character.name == name)
-        {
+        if self.characters.iter().any(|(_, character)| {
+            character.name == name && !SETTINGS.load().admin.hides_online(character.hidden)
+        }) {
             player.send(
                 PacketAction::Pong,
                 PacketFamily::Players,

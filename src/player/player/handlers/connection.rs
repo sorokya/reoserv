@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use eolib::{
     data::{EoReader, EoSerialize},
     protocol::net::{PacketAction, client::ConnectionAcceptClientPacket},
@@ -30,23 +32,25 @@ impl Player {
             return;
         }
 
+        let server_enryption_multiple = self.bus.server_enryption_multiple.load(Ordering::Relaxed);
+
         if self.bus.client_enryption_multiple as i32 != accept.client_encryption_multiple
-            || self.bus.server_enryption_multiple as i32 != accept.server_encryption_multiple
+            || server_enryption_multiple as i32 != accept.server_encryption_multiple
         {
             self.close(format!(
             "sending invalid encoding multiples: Got server: {}, client: {}. Expected server: {}, client: {}.",
-            accept.server_encryption_multiple, accept.client_encryption_multiple, self.bus.server_enryption_multiple, self.bus.client_enryption_multiple
+            accept.server_encryption_multiple, accept.client_encryption_multiple, server_enryption_multiple, self.bus.client_enryption_multiple
         )).await;
             return;
         }
 
-        self.state = ClientState::Accepted;
+        self.set_state(ClientState::Accepted);
     }
 
     pub async fn handle_connection(&mut self, action: PacketAction, reader: EoReader) {
         match action {
             PacketAction::Accept => self.connection_accept(reader).await,
-            PacketAction::Ping => self.bus.need_pong = false,
+            PacketAction::Ping => self.bus.missed_pings = 0,
             _ => tracing::error!("Unhandled packet Connection_{:?}", action),
         }
     }

@@ -7,9 +7,13 @@ use crate::{ITEM_DB, SETTINGS, SPELL_DB};
 
 use super::super::Map;
 
+fn is_valid_note(note_id: i32, max_note_id: i32) -> bool {
+    note_id > 0 && note_id <= max_note_id
+}
+
 impl Map {
     pub fn play_instrument(&mut self, player_id: i32, instrument_id: i32, note_id: i32) {
-        if instrument_id <= 0 || note_id <= 0 || note_id > SETTINGS.load().bard.max_note_id {
+        if instrument_id <= 0 || !is_valid_note(note_id, SETTINGS.load().bard.max_note_id) {
             return;
         }
 
@@ -67,5 +71,23 @@ impl Map {
                 note_id,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_note;
+
+    #[test]
+    fn notes_one_through_the_maximum_are_valid() {
+        assert!(is_valid_note(1, 36));
+        assert!(is_valid_note(36, 36));
+    }
+
+    #[test]
+    fn notes_outside_the_range_are_rejected() {
+        assert!(!is_valid_note(0, 36));
+        assert!(!is_valid_note(-1, 36));
+        assert!(!is_valid_note(37, 36));
     }
 }

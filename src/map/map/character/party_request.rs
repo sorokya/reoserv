@@ -121,6 +121,10 @@ impl Map {
             }
 
             target.set_party_request(request);
+            // Tell the world directly as well: the invite packet below reaches the client
+            // without passing through the target's actor, so a fast accept could otherwise
+            // reach the world before the forwarded request does.
+            world.set_player_party_request(target_player_id, request);
 
             target.send(
                 PacketAction::Request,

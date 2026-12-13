@@ -5,12 +5,13 @@ use std::{
 };
 
 use tracing::{
-    Subscriber,
+    Level, Metadata, Subscriber,
     field::{Field, Visit},
     span,
 };
 use tracing_subscriber::{
     EnvFilter,
+    filter::{LevelFilter, filter_fn},
     fmt::{self, time::ChronoLocal},
     layer::{Layer, SubscriberExt},
     registry::LookupSpan,
@@ -20,8 +21,7 @@ use tracing_subscriber::{
 /// Configure the global tracing subscriber as a layered registry:
 ///
 /// - a `fmt` layer for human-readable logs, filtered by `RUST_LOG`
-/// - a [`SlowSpanLayer`] that warns when a span overruns `SLOW_SPAN_MS`
-/// - (with the `console` feature) a `console-subscriber` layer for tokio-console
+/// - a [`SlowSpanLayer`] that warns when an application span overruns `SLOW_SPAN_MS`
 pub fn init_tracing() {
     if std::env::var("RUST_LOG").is_err() {
         // SAFETY: called once at startup, before any other thread reads it.
@@ -30,21 +30,30 @@ pub fn init_tracing() {
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
-    // The filter applies to the fmt layer only, so the console layer still
-    // receives tokio's internal trace events (it performs its own filtering).
     let fmt_layer = fmt::layer()
         .with_timer(ChronoLocal::new(String::from("%Y-%m-%d %I:%M:%S%.3f %p")))
         .with_target(true)
         .with_filter(env_filter);
 
-    let registry = tracing_subscriber::registry()
+    tracing_subscriber::registry()
         .with(fmt_layer)
-        .with(SlowSpanLayer::from_env());
+        .with(SlowSpanLayer::from_env().with_application_span_filter())
+        .init();
+}
 
-    #[cfg(feature = "console")]
-    let registry = registry.with(console_subscriber::spawn());
-
-    registry.init();
+/// Matches only the application spans [`SlowSpanLayer`] should time.
+///
+/// The target of a span created by `#[tracing::instrument]` or the `span!`
+/// macros is the module path, e.g. `reoserv::player::player::tick`. Any other
+/// target (tokio's `runtime.*`/`tokio*` spans, other crates, …) is rejected at
+/// callsite registration, so it is never dispatched to the layer at all.
+/// Events are rejected too — the layer only times spans — as is anything above
+/// `DEBUG`, which keeps the registry's max level hint at `DEBUG` when the `fmt`
+/// filter is at `info` (so `trace!` callsites remain statically disabled).
+fn is_application_span(metadata: &Metadata<'_>) -> bool {
+    metadata.is_span()
+        && metadata.target().starts_with("reoserv")
+        && *metadata.level() <= Level::DEBUG
 }
 
 /// Emits a warning for any span whose lifetime exceeds `threshold`.
@@ -52,9 +61,11 @@ pub fn init_tracing() {
 /// Override the default (100 ms) at runtime with the `SLOW_SPAN_MS`
 /// environment variable.
 ///
-/// Tokio's internal runtime spans and the per-actor task-root spans
-/// ([`LONG_LIVED_SPAN_NAMES`]) are excluded, since both are expected to live
-/// far longer than any reasonable threshold.
+/// The layer is normally combined with [`is_application_span`] so that only
+/// spans emitted by this crate are timed; everything else (tokio's runtime
+/// spans, other crates, and events) is rejected at callsite registration. The
+/// per-actor task-root spans ([`LONG_LIVED_SPAN_NAMES`]) are excluded, since
+/// they are expected to live far longer than any reasonable threshold.
 pub struct SlowSpanLayer {
     threshold: Duration,
     start_times: Mutex<HashMap<span::Id, Instant>>,
@@ -77,6 +88,19 @@ impl SlowSpanLayer {
             .map(Duration::from_millis)
             .unwrap_or_else(|| Duration::from_millis(100));
         Self::new(threshold)
+    }
+
+    /// Restricts this layer to application spans (see [`is_application_span`]).
+    ///
+    /// Non-matching callsites are registered with `Interest::never()`, so they
+    /// are never dispatched, and the filter's `DEBUG` max level hint keeps the
+    /// registry from enabling `trace!` callsites unless the `fmt` filter asks
+    /// for them.
+    fn with_application_span_filter<S>(self) -> impl Layer<S>
+    where
+        S: Subscriber + for<'lookup> LookupSpan<'lookup>,
+    {
+        self.with_filter(filter_fn(is_application_span).with_max_level_hint(LevelFilter::DEBUG))
     }
 }
 
@@ -154,14 +178,9 @@ where
         id: &span::Id,
         _ctx: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        // Ignore tokio's internal runtime spans (enabled by `tokio_unstable` +
-        // the `tracing` feature) — they fire constantly and drown out
-        // application-level slow spans.
-        let target = attrs.metadata().target();
-        if target == "runtime" || target.starts_with("runtime.") || target.starts_with("tokio") {
-            return;
-        }
-
+        // `is_application_span` already rejects non-`reoserv` targets (tokio's
+        // runtime spans included) at callsite registration, so anything that
+        // reaches this point is an application span.
         if LONG_LIVED_SPAN_NAMES.contains(&attrs.metadata().name()) {
             return;
         }
@@ -185,8 +204,8 @@ where
         values: &span::Record<'_>,
         _ctx: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        // Only spans we're actually tracking (i.e. not one of the ignored
-        // ones above) have an entry here.
+        // Only spans we're actually tracking (i.e. not one of the long-lived
+        // excluded ones above) have an entry here.
         if let Some(existing) = self.fields.lock().unwrap().get_mut(id) {
             let mut visitor = PlainFieldVisitor {
                 fields: std::mem::take(existing),
@@ -238,6 +257,25 @@ mod tests {
         io,
         sync::{Arc, Mutex},
     };
+    use tracing::{
+        callsite::{Callsite, Identifier},
+        field::FieldSet,
+        metadata::Kind,
+        subscriber::Interest,
+    };
+
+    /// Minimal callsite used only to attach a `FieldSet` to test metadata.
+    struct DummyCallsite;
+
+    impl Callsite for DummyCallsite {
+        fn set_interest(&self, _: Interest) {}
+
+        fn metadata(&self) -> &Metadata<'_> {
+            unreachable!("dummy callsite metadata is never used")
+        }
+    }
+
+    static DUMMY_CALLSITE: DummyCallsite = DummyCallsite;
 
     #[derive(Clone)]
     struct TestWriter(Arc<Mutex<Vec<u8>>>);
@@ -279,7 +317,7 @@ mod tests {
                     .with_target(false)
                     .with_ansi(ansi),
             )
-            .with(SlowSpanLayer::new(threshold));
+            .with(SlowSpanLayer::new(threshold).with_application_span_filter());
 
         (buf, subscriber)
     }
@@ -332,6 +370,87 @@ mod tests {
             !output.contains("slow span"),
             "tokio runtime spans should be ignored, got: {output}"
         );
+    }
+
+    #[test]
+    fn filter_rejects_trace_events_and_foreign_targets() {
+        fn metadata(target: &'static str, level: Level, kind: Kind) -> Metadata<'static> {
+            Metadata::new(
+                "test",
+                target,
+                level,
+                None,
+                None,
+                None,
+                FieldSet::new(&[], Identifier(&DUMMY_CALLSITE)),
+                kind,
+            )
+        }
+
+        // A `trace!` event is never a slow-span candidate, even from this crate.
+        assert!(!is_application_span(&metadata(
+            "reoserv::player::packet_bus",
+            Level::TRACE,
+            Kind::EVENT,
+        )));
+        // Trace-level spans are statically disabled at the default log level.
+        assert!(!is_application_span(&metadata(
+            "reoserv::player::player::tick",
+            Level::TRACE,
+            Kind::SPAN,
+        )));
+        // Foreign targets (e.g. tokio) are rejected regardless of level.
+        assert!(!is_application_span(&metadata(
+            "runtime.resource.async_op",
+            Level::DEBUG,
+            Kind::SPAN,
+        )));
+        assert!(!is_application_span(&metadata(
+            "tokio::task",
+            Level::INFO,
+            Kind::SPAN,
+        )));
+        // Application spans at DEBUG and above are accepted.
+        assert!(is_application_span(&metadata(
+            "reoserv::player::player::tick",
+            Level::DEBUG,
+            Kind::SPAN,
+        )));
+        assert!(is_application_span(&metadata(
+            "reoserv::map::map::events::act_npcs",
+            Level::INFO,
+            Kind::SPAN,
+        )));
+    }
+
+    #[test]
+    fn ignores_slow_trace_spans() {
+        let (buf, subscriber) = capture_with(Duration::from_millis(0));
+
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::trace_span!("trace_span");
+            let _enter = span.enter();
+            std::thread::sleep(Duration::from_millis(5));
+        });
+
+        let output = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        assert!(
+            !output.contains("slow span"),
+            "trace-level spans should be statically disabled, got: {output}"
+        );
+    }
+
+    #[test]
+    fn max_level_hint_stays_at_debug_with_info_rust_log() {
+        let subscriber = tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(io::sink)
+                    .with_filter(EnvFilter::new("info")),
+            )
+            .with(SlowSpanLayer::new(Duration::from_secs(60)).with_application_span_filter());
+
+        assert_eq!(subscriber.max_level_hint(), Some(LevelFilter::DEBUG));
     }
 
     #[test]

@@ -5,10 +5,11 @@ use eolib::protocol::net::{
 use tokio::sync::oneshot;
 
 use crate::{
-    NPC_DB,
+    NPC_DB, SETTINGS,
     character::Character,
     deep::{BossPingServerPacket, FAMILY_BOSS},
     utils::in_client_range,
+    world::PlayerProfile,
 };
 
 use super::super::Map;
@@ -20,7 +21,7 @@ impl Map {
         warp_animation: Option<WarpEffect>,
         respond_to: oneshot::Sender<()>,
     ) {
-        if !new_character.hidden {
+        if SETTINGS.load().map.send_hidden_players || !new_character.hidden {
             let mut character_map_info = new_character.to_map_info();
             character_map_info.warp_effect = warp_animation;
 
@@ -69,8 +70,12 @@ impl Map {
             }
         }
 
-        self.characters
-            .insert(character.player_id.unwrap(), character);
+        let player_id = character.player_id.unwrap();
+        let profile = PlayerProfile::from_character(&character, self.id);
+
+        self.insert_character(player_id, character);
+        self.profile_cache.insert(player_id, profile.clone());
+        self.world.update_player_profile(player_id, profile);
 
         let _ = respond_to.send(());
     }

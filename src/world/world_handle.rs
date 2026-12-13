@@ -1,26 +1,106 @@
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PartyRequestType, server::PartyExpShare};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use crate::{character::Character, map::MapHandle, player::PlayerHandle};
+use crate::{
+    character::Character,
+    deep::DialogLine,
+    player::{ClientState, PartyRequest, PlayerHandle},
+    utils::REQUEST_TIMEOUT,
+};
 
-use super::{Command, Party, world::World};
+use super::{
+    Command, Party, PlayerIdAllocator, PlayerProfile,
+    kill_counters::{count_kill, kill_count_key},
+    world::World,
+};
 
 #[derive(Debug, Clone)]
 pub struct WorldHandle {
     tx: mpsc::UnboundedSender<Command>,
     pub is_alive: bool,
+    tick_pending: Arc<AtomicBool>,
+    player_id_allocator: Arc<PlayerIdAllocator>,
+    party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+    kill_counters: Arc<RwLock<HashMap<String, i32>>>,
 }
 
 impl WorldHandle {
-    pub fn new(db: crate::db::DbHandle) -> Self {
+    pub fn new(
+        db: crate::db::DbHandle,
+        saver: crate::character_saver::CharacterSaverHandle,
+    ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let world = World::new(rx, db);
+        let tick_pending = Arc::new(AtomicBool::new(false));
+        let player_id_allocator = Arc::new(PlayerIdAllocator::new());
+        let party_members = Arc::new(RwLock::new(HashMap::new()));
+        let kill_counters = Arc::new(RwLock::new(HashMap::new()));
+        let world = World::new(
+            rx,
+            db,
+            saver,
+            tick_pending.clone(),
+            player_id_allocator.clone(),
+            party_members.clone(),
+            kill_counters.clone(),
+        );
         tokio::spawn(run_world(world));
 
-        Self { tx, is_alive: true }
+        Self {
+            tx,
+            is_alive: true,
+            tick_pending,
+            player_id_allocator,
+            party_members,
+            kill_counters,
+        }
+    }
+
+    pub fn player_id_allocator(&self) -> Arc<PlayerIdAllocator> {
+        self.player_id_allocator.clone()
+    }
+
+    /// The party members of an online player, read synchronously so map
+    /// handlers do not have to wait on the world actor.
+    pub fn get_party_member_ids(&self, player_id: i32) -> Vec<i32> {
+        self.party_members
+            .read()
+            .map(|cache| cache.get(&player_id).cloned().unwrap_or_default())
+            .unwrap_or_default()
+    }
+
+    /// The day's kill count for a character, read synchronously so map handlers
+    /// and player commands do not wait on the world actor.
+    pub fn get_kill_count(&self, name: &str) -> i32 {
+        self.kill_counters
+            .read()
+            .map(|counters| counters.get(&kill_count_key(name)).copied().unwrap_or(0))
+            .unwrap_or(0)
+    }
+
+    /// Counts one kill toward the day's limit and returns the experience it
+    /// earns, using the same shared table the world clears at midnight.
+    pub fn record_kill(&self, name: &str, max_kills: i32, experience: i32) -> i32 {
+        if max_kills <= 0 {
+            return experience;
+        }
+
+        let key = kill_count_key(name);
+        let mut counters = match self.kill_counters.write() {
+            Ok(counters) => counters,
+            Err(_) => return experience,
+        };
+        let count = counters.entry(key).or_insert(0);
+        count_kill(count, max_kills, experience)
     }
 
     pub fn accept_party_request(
@@ -48,11 +128,18 @@ impl WorldHandle {
         let _ = self.tx.send(Command::RemovePendingLogin { account_id });
     }
 
-    pub fn add_character(&self, player_id: i32, name: String, guild_tag: Option<String>) {
+    pub fn add_character(
+        &self,
+        player_id: i32,
+        name: String,
+        guild_tag: Option<String>,
+        hdid: String,
+    ) {
         let _ = self.tx.send(Command::AddCharacter {
             player_id,
             name,
             guild_tag,
+            hdid,
         });
     }
 
@@ -73,22 +160,18 @@ impl WorldHandle {
             .map_err(|_| "Failed to add connection. Channel closed".to_string())
     }
 
-    pub async fn add_player(
-        &mut self,
-        player_id: i32,
-        player: PlayerHandle,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::AddPlayer {
-            player_id,
-            player,
-            respond_to: tx,
-        });
-        rx.await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to add player. Channel closed".into()
-            })?;
-        Ok(())
+    /// Fire-and-forget: block an IP for sending malformed traffic. Callers in the
+    /// player actor must not wait on the world.
+    pub fn block_ip_for_malformed_packet(&self, ip: &str) {
+        let _ = self
+            .tx
+            .send(Command::BlockIpForMalformedPacket { ip: ip.to_string() });
+    }
+
+    pub fn add_player(&self, player_id: i32, player: PlayerHandle) -> Result<(), String> {
+        self.tx
+            .send(Command::AddPlayer { player_id, player })
+            .map_err(|_| "Failed to add player. Channel closed".to_string())
     }
 
     pub fn ban_player(
@@ -106,24 +189,22 @@ impl WorldHandle {
         });
     }
 
-    pub fn broadcast_admin_message(&self, name: String, message: String) {
+    pub fn broadcast_admin_message_from_player(&self, player_id: i32, message: String) {
         let _ = self
             .tx
-            .send(Command::BroadcastAdminMessage { name, message });
+            .send(Command::BroadcastAdminMessageFromPlayer { player_id, message });
     }
 
-    pub fn broadcast_announcement(&self, name: String, message: String) {
+    pub fn broadcast_announcement_from_player(&self, player_id: i32, message: String) {
         let _ = self
             .tx
-            .send(Command::BroadcastAnnouncement { name, message });
+            .send(Command::BroadcastAnnouncementFromPlayer { player_id, message });
     }
 
-    pub fn broadcast_global_message(&self, player_id: i32, name: String, message: String) {
-        let _ = self.tx.send(Command::BroadcastGlobalMessage {
-            player_id,
-            name,
-            message,
-        });
+    pub fn broadcast_global_message_from_player(&self, player_id: i32, message: String) {
+        let _ = self
+            .tx
+            .send(Command::BroadcastGlobalMessageFromPlayer { player_id, message });
     }
 
     pub fn broadcast_party_message(&self, player_id: i32, message: String) {
@@ -132,47 +213,31 @@ impl WorldHandle {
             .send(Command::BroadcastPartyMessage { player_id, message });
     }
 
-    pub fn broadcast_guild_message(
-        &self,
-        player_id: Option<i32>,
-        guild_tag: String,
-        name: String,
-        message: String,
-    ) {
-        let _ = self.tx.send(Command::BroadcastGuildMessage {
-            player_id,
-            guild_tag,
-            name,
-            message,
-        });
+    pub fn broadcast_guild_message_from_player(&self, player_id: i32, message: String) {
+        let _ = self
+            .tx
+            .send(Command::BroadcastGuildMessageFromPlayer { player_id, message });
     }
 
     pub fn disband_guild(&self, guild_tag: String) {
         let _ = self.tx.send(Command::DisbandGuild { guild_tag });
     }
 
-    pub async fn drop_player(
+    pub fn drop_player(
         &self,
         player_id: i32,
         ip: String,
         account_id: i32,
         character_name: &Option<String>,
         guild_tag: &Option<String>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
+    ) {
         let _ = self.tx.send(Command::DropPlayer {
-            respond_to: tx,
             player_id,
             ip,
             account_id,
             character_name: character_name.clone(),
             guild_tag: guild_tag.clone(),
         });
-        rx.await
-            .map_err(|_| -> Box<dyn std::error::Error + Send + Sync> {
-                "Failed to drop player. Channel closed".into()
-            })?;
-        Ok(())
     }
 
     pub fn find_player(&self, player_id: i32, name: String) {
@@ -199,42 +264,19 @@ impl WorldHandle {
             name: name.to_owned(),
             respond_to: tx,
         });
-        match rx.await {
-            Ok(result) => result,
-            Err(_) => Err("Failed to get character by name. Channel closed".into()),
-        }
-    }
-
-    pub async fn get_map(
-        &self,
-        map_id: i32,
-    ) -> Result<MapHandle, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetMap {
-            map_id,
-            respond_to: tx,
-        });
-        match rx.await {
-            Ok(result) => result,
-            Err(_) => Err("Failed to get map. Channel closed".into()),
-        }
-    }
-
-    pub async fn get_next_player_id(
-        &self,
-    ) -> Result<i32, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = oneshot::channel();
-        let _ = self.tx.send(Command::GetNextPlayerId { respond_to: tx });
-        match rx.await {
-            Ok(id) => Ok(id),
-            Err(_) => Err("Failed to get next player id. Channel closed".into()),
+        match timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("Failed to get character by name. Channel closed".into()),
+            Err(_) => Err("Timed out waiting for get character by name".into()),
         }
     }
 
     pub async fn get_connection_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetConnectionCount { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for connection count".to_string())?
             .map_err(|_| "Failed to get connection count. Channel closed".to_string())
     }
 
@@ -244,7 +286,9 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP connection count".to_string())?
             .map_err(|_| "Failed to get IP connection count. Channel closed".to_string())
     }
 
@@ -254,14 +298,30 @@ impl WorldHandle {
             ip: ip.to_string(),
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP last connect".to_string())?
             .map_err(|_| "Failed to get IP last connect. Channel closed".to_string())
+    }
+
+    pub async fn is_ip_blocked(&self, ip: &str) -> Result<bool, String> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Command::IsIpBlocked {
+            ip: ip.to_string(),
+            respond_to: tx,
+        });
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for IP block check".to_string())?
+            .map_err(|_| "Failed to check if IP is blocked. Channel closed".to_string())
     }
 
     pub async fn get_start_time(&self) -> Result<i64, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetStartTime { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for start time".to_string())?
             .map_err(|_| "Failed to get start time. Channel closed".to_string())
     }
 
@@ -271,14 +331,18 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for get player".to_string())?
             .map_err(|_| "Failed to get player. Channel closed".to_string())
     }
 
     pub async fn get_player_count(&self) -> Result<i32, String> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(Command::GetPlayerCount { respond_to: tx });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for player count".to_string())?
             .map_err(|_| "Failed to get player count. Channel closed".to_string())
     }
 
@@ -288,7 +352,9 @@ impl WorldHandle {
             player_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for player party".to_string())?
             .map_err(|_| "Failed to get player party. Channel closed".to_string())
     }
 
@@ -298,7 +364,9 @@ impl WorldHandle {
             account_id,
             respond_to: tx,
         });
-        rx.await
+        timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| "Timed out waiting for login check".to_string())?
             .map_err(|_| "Failed to check if logged in. Channel closed".to_string())
     }
 
@@ -334,8 +402,18 @@ impl WorldHandle {
         });
     }
 
-    pub fn quake(&self, magnitude: i32) {
-        let _ = self.tx.send(Command::Quake { magnitude });
+    pub fn quake(&self, map_id: i32, magnitude: i32) {
+        let _ = self.tx.send(Command::Quake {
+            map_id: Some(map_id),
+            magnitude,
+        });
+    }
+
+    pub fn quake_all(&self, magnitude: i32) {
+        let _ = self.tx.send(Command::Quake {
+            map_id: None,
+            magnitude,
+        });
     }
 
     pub fn report_player(&self, player_id: i32, reportee_name: String, message: String) {
@@ -400,6 +478,12 @@ impl WorldHandle {
             .send(Command::SendAdminMessage { player_id, message });
     }
 
+    pub fn send_admin_interact_lines(&self, player_id: i32, lines: Vec<DialogLine>) {
+        let _ = self
+            .tx
+            .send(Command::SendAdminInteractLines { player_id, lines });
+    }
+
     pub fn send_private_message(&self, player_id: i32, to: String, message: String) {
         let _ = self.tx.send(Command::SendPrivateMessage {
             player_id,
@@ -416,6 +500,22 @@ impl WorldHandle {
         });
     }
 
+    pub fn set_player_state(&self, player_id: i32, state: ClientState) {
+        let _ = self.tx.send(Command::SetPlayerState { player_id, state });
+    }
+
+    pub fn set_player_party_request(&self, player_id: i32, request: PartyRequest) {
+        let _ = self
+            .tx
+            .send(Command::SetPlayerPartyRequest { player_id, request });
+    }
+
+    pub fn update_player_profile(&self, player_id: i32, profile: PlayerProfile) {
+        let _ = self
+            .tx
+            .send(Command::UpdatePlayerProfile { player_id, profile });
+    }
+
     pub fn show_captcha(&self, victim_name: String, experience: i32) {
         let _ = self.tx.send(Command::ShowCaptcha {
             victim_name,
@@ -428,12 +528,18 @@ impl WorldHandle {
         let _ = self.tx.send(Command::Shutdown { respond_to: tx });
         timeout(Duration::from_secs(60), rx)
             .await
-            .map_err(|_| "Failed to shutdown. Timeout".to_string())?
+            .map_err(|_| "Timed out waiting for shutdown".to_string())?
             .map_err(|_| "Failed to shutdown. Channel closed".to_string())
     }
 
     pub fn tick(&self) {
-        let _ = self.tx.send(Command::Tick);
+        if self
+            .tick_pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            let _ = self.tx.send(Command::Tick);
+        }
     }
 
     pub fn toggle_global(&self, admin_name: String) {
@@ -466,7 +572,17 @@ impl WorldHandle {
 async fn run_world(mut world: World) {
     loop {
         if let Some(command) = world.rx.recv().await {
+            let name = command.name();
+            let start = Instant::now();
             world.handle_command(command).await;
+            let elapsed = start.elapsed();
+            if elapsed > Duration::from_millis(50) {
+                tracing::warn!(
+                    command = name,
+                    elapsed_ms = elapsed.as_millis() as u64,
+                    "Slow world command"
+                );
+            }
         }
     }
 }

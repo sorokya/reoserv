@@ -4,7 +4,7 @@ use eolib::{
     protocol::net::{PacketAction, PacketFamily},
 };
 
-use crate::utils::in_range;
+use crate::{map::QUERY_RADIUS, utils::in_range};
 
 use super::super::Map;
 
@@ -35,16 +35,28 @@ impl Map {
         family: PacketFamily,
         buf: Bytes,
     ) {
-        if let Some(target) = self.characters.get(&player_id) {
-            for player in self.characters.iter().filter_map(|(id, c)| {
-                if *id != player_id && in_range(&c.coords, &target.coords) {
-                    c.player.as_ref()
-                } else {
-                    None
-                }
-            }) {
-                player.send_buf(action, family, buf.clone());
+        let target_coords = match self.characters.get(&player_id) {
+            Some(target) => target.coords,
+            None => return,
+        };
+
+        let mut player_ids = Vec::new();
+        self.nearby_character_ids(&target_coords, QUERY_RADIUS, &mut player_ids);
+
+        for player in player_ids.iter().filter_map(|other_id| {
+            if *other_id == player_id {
+                return None;
             }
+
+            let character = self.characters.get(other_id)?;
+
+            if in_range(&character.coords, &target_coords) {
+                character.player.as_ref()
+            } else {
+                None
+            }
+        }) {
+            player.send_buf(action, family, buf.clone());
         }
     }
 }

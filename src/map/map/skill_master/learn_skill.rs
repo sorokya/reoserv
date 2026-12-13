@@ -58,6 +58,10 @@ impl Map {
             None => return,
         };
 
+        if character.has_spell(spell_id) || character.level < skill.level_requirement {
+            return;
+        }
+
         if character.get_item_amount(1) < skill.price
             || character.adj_strength < skill.str_requirement
             || character.adj_intelligence < skill.int_requirement

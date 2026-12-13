@@ -105,7 +105,7 @@ impl Map {
             }
 
             let variable_coords =
-                spawn_type != 7 && matches!(npc_type, NpcType::Passive | NpcType::Aggressive);
+                spawn_type < 6 && matches!(npc_type, NpcType::Passive | NpcType::Aggressive);
 
             let file_spawn_coords = spawn_coords;
             let mut spawn_coords = if !variable_coords {
@@ -167,7 +167,8 @@ impl Map {
             npc.alive = true;
             npc.hp = npc.max_hp;
             npc.coords = spawn_coords;
-            npc.direction = if spawn_type == 7 {
+            npc.chase_target_id = None;
+            npc.direction = if spawn_type >= 6 {
                 Direction::from(spawn_time & 0x03)
             } else {
                 match self.rng.rand_range(0..3) {

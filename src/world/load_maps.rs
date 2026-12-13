@@ -15,12 +15,13 @@ use eolib::{
 use futures::{StreamExt, stream};
 use glob::glob;
 
-use crate::map::MapHandle;
+use crate::{character_saver::CharacterSaverHandle, map::MapHandle};
 
 use super::WorldHandle;
 
 pub async fn load_maps(
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     world: WorldHandle,
 ) -> Result<HashMap<i32, MapHandle>, Box<dyn std::error::Error + Send + Sync>> {
     let entries = glob("data/maps/*.emf")?;
@@ -38,6 +39,7 @@ pub async fn load_maps(
         load_handles.push(load_map(
             path.to_path_buf(),
             db.to_owned(),
+            saver.to_owned(),
             world.to_owned(),
         ));
     }
@@ -53,7 +55,14 @@ pub async fn load_maps(
 
     map_files.insert(
         0,
-        MapHandle::new(0, 0, db.to_owned(), Emf::default(), world.to_owned()),
+        MapHandle::new(
+            0,
+            0,
+            db.to_owned(),
+            saver.to_owned(),
+            Emf::default(),
+            world.to_owned(),
+        ),
     );
 
     Ok(map_files)
@@ -62,6 +71,7 @@ pub async fn load_maps(
 async fn load_map(
     path: PathBuf,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     world: WorldHandle,
 ) -> Option<(i32, MapHandle)> {
     let file_name = match path.file_name() {
@@ -119,7 +129,7 @@ async fn load_map(
         }
     };
 
-    let map_handle = MapHandle::new(id, file_size as i32, db, file, world);
+    let map_handle = MapHandle::new(id, file_size as i32, db, saver, file, world);
     if let Err(e) = map_handle.load().await {
         tracing::error!("Failed to load map: {}", e);
         return None;

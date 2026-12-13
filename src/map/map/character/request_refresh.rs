@@ -4,8 +4,11 @@ use eolib::protocol::net::{
 };
 
 use crate::{
+    SETTINGS,
+    character::Character,
     deep::{BossPingServerPacket, FAMILY_BOSS},
-    utils::in_client_range,
+    map::QUERY_RADIUS,
+    utils::{MAX_NEARBY_CHARACTERS, in_client_range, take_nearest},
 };
 
 use super::super::Map;
@@ -22,24 +25,43 @@ impl Map {
             None => return,
         };
 
+        let send_hidden_players = SETTINGS.load().map.send_hidden_players;
+
+        let mut player_ids = Vec::new();
+        self.nearby_character_ids(&character.coords, QUERY_RADIUS, &mut player_ids);
+
+        let nearby_characters: Vec<&Character> = player_ids
+            .iter()
+            .filter_map(|id| {
+                let other = self.characters.get(id)?;
+
+                if (send_hidden_players || !other.hidden || *id == player_id)
+                    && in_client_range(&character.coords, &other.coords)
+                {
+                    Some(other)
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        let nearby_characters = take_nearest(
+            &character.coords,
+            nearby_characters,
+            MAX_NEARBY_CHARACTERS,
+            |other| other.coords,
+            |other| other.player_id == Some(player_id),
+        )
+        .into_iter()
+        .map(|other| other.to_map_info())
+        .collect();
+
         player.send(
             PacketAction::Reply,
             PacketFamily::Refresh,
             &RefreshReplyServerPacket {
                 nearby: NearbyInfo {
-                    characters: self
-                        .characters
-                        .iter()
-                        .filter_map(|(id, other)| {
-                            if (!other.hidden || *id == player_id)
-                                && in_client_range(&character.coords, &other.coords)
-                            {
-                                Some(other.to_map_info())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect(),
+                    characters: nearby_characters,
                     npcs: self
                         .npcs
                         .iter()

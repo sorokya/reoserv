@@ -17,7 +17,11 @@ max_connections = 300
 max_connections_per_ip = 3
 
 # Seconds an IP must wait before reconnecting to the server
-ip_reconnect_limit = 10
+ip_reconnect_limit = 12
+
+# Seconds an IP is blocked after sending malformed traffic (a bad init packet
+# or a packet with an invalid/too long length). 0 to disable.
+malformed_packet_block = 30
 
 # Number of seconds to wait before dropping an uninitialized connection
 hangup_delay = 10
@@ -25,10 +29,24 @@ hangup_delay = 10
 # Maximum amount of players allowed to enter the game
 max_players = 200
 
-# How often to send a ping to connected clients
-# clients are disconnected if they fail to respond to the first
-# ping before the next one is sent.
-ping_rate = 60
+# IPs allowed to enter a full server, like the original's reserved VIP/DEV
+# account IPs. Localhost is always allowed.
+reserved_ips = []
+
+# Flood rates sent in the welcome reply (the original's adminlevel1..4)
+spy_and_light_guide_flood_rate = 10
+guardian_flood_rate = 10
+game_master_flood_rate = 10
+high_game_master_flood_rate = 10
+
+# Maximum length of a packet from a client, in bytes, its 2-byte length header
+# included (the original server's limit is 300). Longer packets close the
+# connection. 0 for no limit.
+max_packet_length = 300
+
+# How often to send a ping to connected clients, in seconds (the original: 20)
+# clients are disconnected after two pings go unanswered.
+ping_rate = 20
 
 # Number of failed login attempts before connection is closed
 max_login_attempts = 3
@@ -62,6 +80,13 @@ port = "3306"
 name = "reoserv"
 username = "reoserv"
 password = "reoserv"
+
+# Number of connections used for normal queries and transactions.
+# SQLite is capped at 4 because writes are serialized anyway.
+pool_size = 4
+
+# Number of connections reserved for background work such as bulk character saves.
+background_pool_size = 1
 
 [sln]
 enabled = false
@@ -140,22 +165,25 @@ y = 24
 drop_distance = 2
 
 # Seconds a player dropped item is protected from another player picking it up
-drop_protect_player = 5
+drop_protect_player = 6
 
 # Seconds a NPC dropped item is protected from another player picking it up
-drop_protect_npc = 30
+drop_protect_npc = 61
 
-# How often players recover HP/TP in ticks
-recover_rate = 720
+# How often each player recovers HP/TP in server ticks, counted from their login
+recover_rate = 488
 
-# How often npcs recover HP/TP in ticks
-npc_recover_rate = 840
+# How often npcs recover HP/TP in server ticks
+npc_recover_rate = 1128
 
 # How often chests respawn in ticks
 chest_spawn_rate = 480
 
 # Apply a multipler to experience gains when killing NPCs
 exp_multiplier = 1
+
+# Max NPC kills per day that earn experience (0 = off)
+max_kills = 0
 
 stat_points_per_level = 3
 skill_points_per_level = 4
@@ -166,9 +194,6 @@ tick_rate = 125
 
 # Amount of seconds before a player is "sucked" into a nearby warp
 warp_suck_rate = 15
-
-# Amount of seconds before a player can "ghost" another player
-ghost_rate = 5
 
 # How frequently timed drain events occur in ticks
 drain_rate = 125
@@ -194,6 +219,47 @@ info_reveals_drops = true
 # How often character usage increments in seconds
 usage_rate = 60
 
+[admin]
+
+# true  = a hidden admin is left out of the online lists, find and whispers,
+#         as the original does (the admin can still chat)
+# false = hidden admins stay listed and can be found and whispered, as
+#         reoserv did before
+hide_hidden_admins = true
+
+# $quake map range:
+# true  = only the admin's own map shakes (the original)
+# false = every map shakes, as reoserv did before
+quake_own_map_only = true
+
+# $quake strength:
+# true  = no argument picks a random strength 1-7 and a given strength is held
+#         to 1-7 (the original)
+# false = no argument uses strength 1 and a given strength is used as typed,
+#         as reoserv did before
+quake_random_strength = true
+
+# Where kick, ban, freeze and unfreeze notices go:
+# "map_and_admins" = the victim's map and every admin (the original)
+# "global"         = every player on the server, as reoserv did before
+notice_scope = "map_and_admins"
+
+# $free target:
+# true  = only a player on the jail map is freed (the original)
+# false = any player is freed, as reoserv did before
+free_jailed_only = true
+
+# $mute notice:
+# true  = only the muted player is told (the original)
+# false = the whole server is told too, as reoserv did before
+mute_target_only = true
+
+# $t destination:
+# true  = the tile the admin is facing, falling back to the admin's tile when
+#         it is not clear (the original)
+# false = the admin's own tile, as reoserv did before
+warp_to_me_facing_tile = true
+
 [bard]
 
 # Graphic IDs of weapons that are valid instruments
@@ -204,7 +270,9 @@ max_note_id = 36
 
 [combat]
 
-# Range of weapons, default is 1 if not specified
+# Weapon range overrides. An item listed here uses this range and arrow
+# requirement regardless of its graphic; unlisted weapons follow the original
+# graphic rules (bow/crossbow/gun 6 tiles, instruments 0, everything else 1).
 # arrows = false if the weapon does not require arrows
 weapon_ranges = [
   { weapon = 297, range = 5, arrows = true },
@@ -227,15 +295,40 @@ quakes = [
   { min_ticks = 2, max_ticks = 8, min_strength = 6, max_strength = 8 },
 ]
 
-# Number of seconds before a door is closed
-door_close_rate = 3
+# Number of one-second door timer ticks before a door is closed (original: 2)
+door_close_rate = 2
 
-# The maximum amount of items allowed on a map before old items are deleted
-max_items = 250
+# The maximum number of ground items a map will hold
+# 0 for no limit
+max_items = 1000
+
+# Send hidden players in view packets with the invisible flag set (the original).
+# When false (previous reoserv behaviour), hidden players are left out entirely.
+send_hidden_players = false
+
+[ground_items]
+
+# Number of items a player can drop before their drop budget is refilled
+# 0 for no limit
+drop_budget = 20
+
+# Seconds between refills of a player's drop budget, counted once a second
+# from login (the original refills it with the 61-second recovery)
+budget_window = 61
+
+# Maximum number of a player's own items allowed on a single tile
+# 0 for no limit
+max_own_per_tile = 10
+
+# Refuse to drop an item on a tile that holds another player's protected item
+refuse_on_protected_tile = true
+
+# Delete the oldest items once a map holds more than map.max_items
+cleanup_oldest = false
 
 [character]
 
-min_name_length = 3
+min_name_length = 4
 
 # Should be between 12 and 14
 max_name_length = 12
@@ -261,8 +354,14 @@ instant_spawn = false
 # if false they will always act even if there are no players
 freeze_on_empty_map = true
 
-# Range in which an aggroed NPC will chase a player
-chase_distance = 10
+# Range in which an aggressive NPC acquires a new target
+aggro_distance = 11
+
+# Range at which an aggroed NPC keeps chasing its target
+chase_distance = 16
+
+# Maximum number of NPCs that may chase a single player
+max_chasers = 2
 
 # Ticks until an aggroed NPC will give up chasing/attacking a player
 bored_timer = 240
@@ -279,6 +378,7 @@ speed_3 = 15
 speed_4 = 30
 speed_5 = 60
 speed_6 = 120
+speed_7 = 240
 
 # How often in server ticks npcs should be checked for speech
 # (This should be a multiple of npc tick_rate)
@@ -286,8 +386,29 @@ talk_rate = 300
 
 [bank]
 
-# Maximum amount of an item a bank locker will hold
-max_item_amount = 200
+# Maximum amount of an item a bank locker stack will hold (the original: 120)
+# 0 for no limit
+max_item_amount = 120
+
+# Maximum amount of an item that can be deposited in one request (the original refuses over 200)
+# 0 for no limit
+max_deposit_amount = 200
+
+# Absolute maximum number of different item stacks a locker can hold (the original: 60)
+# 0 for no limit
+max_size = 60
+
+# Allow gold (item 1) to be deposited in the locker (the original refuses it)
+allow_gold_deposit = false
+
+# Withdraw an item's whole stack (the original), or only the amount the player
+# can hold (previous reoserv behaviour)
+take_whole_stack = true
+
+# Also cap a newly created locker stack at max_item_amount. When false (the
+# original), only additions to an existing stack are capped; a new stack holds
+# the full deposit (up to max_deposit_amount).
+cap_new_stack = false
 
 # Amount of items you can store in a locker before any upgrades
 base_size = 25
@@ -321,18 +442,37 @@ max_chest = 10_000_000
 # Maximum amount of players to one group
 max_party_size = 9
 
+# Maximum amount of items a player can buy or sell in a single shop transaction
+# 0 for unlimited
+max_shop_transaction = 100
+
+[moderation]
+
+# Minimum level a player must be to be targeted by admin commands
+# 0 to disable admin target protection
+protected_min_level = 5
+
+[quests]
+
+# Maximum number of quests a player can have active at once.
+# The original starts a new quest only while the player has fewer than 10.
+# 0 for no limit.
+max_active = 10
+
 [board]
 
 # Maximum number of posts a board will hold before deleting old posts
 max_posts = 20
 
-# Maximum number of posts a user can have on a board at any one time
-# Any less than 2 will not be enforced by the official client
-max_user_posts = 6
+# Maximum number of posts a user can have on a board at any one time.
+# This is per board and per player (the original allows two), counted among
+# the posts the board keeps (see max_posts below).
+# Any less than 2 will not be enforced by the official client.
+max_user_posts = 2
 
-# Maximum number of "recent" posts a user can have on a board
-# Any less than 2 will not be enforced by the official client
-max_recent_posts = 2
+# Maximum number of "recent" posts a user can have on a board.
+# This is per board and per player. 0 to disable the recent-post rule.
+max_recent_posts = 0
 
 # Age of a post to be considered "recent" in minutes
 recent_post_time = 30
@@ -342,7 +482,8 @@ recent_post_time = 30
 max_subject_length = 32
 
 # Maximum length of board posts
-max_post_length = 2048
+# The original cuts bodies to 1200 characters.
+max_post_length = 1200
 
 # Adds "(x minutes ago)" text to every post on a board
 date_posts = true
@@ -394,7 +535,16 @@ min_tag_length = 2
 max_tag_length = 3
 
 # Minimum length of a guild name
+min_name_length = 4
+
+# Maximum length of a guild name
 max_name_length = 24
+
+# Require the guild tag to start with the name's first letter (case-insensitive)
+tag_matches_name = true
+
+# Tags no guild can have
+reserved_tags = ["GM", "HGM", "GOD", "ADM", "SUK", "SUX", "ASS", "FUK", "BRA", "FUC", "SEX", "CUM", "HOE", "TIT", "HO", "FU", "KKK", "XXX"]
 
 # Maximum length of a guild description
 max_description_length = 240
@@ -460,6 +610,12 @@ infinite_use_items = []
 # Array of item ids that can never be junked/dropped/traded
 protected_items = []
 
+# When false, weight is a hard limit (reoserv's default): items that would go
+# over the limit cannot be picked up, bought or taken. When true, follow the
+# original: weight may go over the limit, but an overweight player (more than
+# max weight + 2) cannot attack or cast spells.
+soft_weight_cap = false
+
 [auto_pickup]
 
 # Set to true to allow players to automatically pickup items
@@ -467,3 +623,24 @@ enabled = false
 
 # How often in ticks players will pickup nearby items
 rate = 8
+
+[chat]
+
+# Number of local chat messages a player can send per budget window
+# 0 disables the local chat budget
+local_budget = 30
+
+# Number of global chat messages a player can send per budget window
+# 0 disables the global chat budget
+global_budget = 3
+
+# Seconds between refills of both chat budgets, counted once a second from
+# login (the original refills them with the 61-second recovery)
+budget_window = 61
+
+# Maximum length of a chat message in characters
+# 0 disables the length cap
+max_length = 128
+
+# Only allow ASCII characters in global chat
+global_ascii_only = true

@@ -1,6 +1,9 @@
 use eolib::protocol::{
     Coords,
-    net::{PacketAction, PacketFamily, server::DoorOpenServerPacket},
+    net::{
+        PacketAction, PacketFamily,
+        server::{DoorCloseServerPacket, DoorOpenServerPacket},
+    },
     r#pub::ItemType,
 };
 
@@ -15,14 +18,19 @@ impl Map {
             None => return,
         };
 
+        if !in_client_range(&character.coords, &coords) {
+            return;
+        }
+
+        let player = match character.player.clone() {
+            Some(player) => player,
+            None => return,
+        };
+
         let door = match self.doors.iter_mut().find(|door| door.coords == coords) {
             Some(door) => door,
             None => return,
         };
-
-        if door.open || !in_client_range(&character.coords, &coords) {
-            return;
-        }
 
         // Key 1 just means it's an unlocked door
         if door.key > 1
@@ -36,10 +44,17 @@ impl Map {
                 item_data.r#type == ItemType::Key && item_data.spec1 == door.key
             })
         {
+            player.send(
+                PacketAction::Close,
+                PacketFamily::Door,
+                &DoorCloseServerPacket { key: door.key },
+            );
             return;
         }
 
+        // Opening an already open door starts its close timer over.
         door.open = true;
+        door.open_ticks = 0;
 
         self.send_packet_near(
             &coords,

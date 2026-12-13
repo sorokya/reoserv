@@ -7,9 +7,15 @@ use eolib::protocol::{
 use eolib::rng::Rng;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::{SETTINGS, character::Character, utils::new_seeded_rng, world::WorldHandle};
+use crate::{
+    SETTINGS,
+    character::Character,
+    character_saver::CharacterSaverHandle,
+    utils::new_seeded_rng,
+    world::{PlayerProfile, WorldHandle},
+};
 
-use super::{Chest, Command, Door, Item, Npc, Wedding};
+use super::{Chest, Command, Door, Item, Npc, SpatialGrid, Wedding};
 
 pub struct Map {
     pub rx: UnboundedReceiver<Command>,
@@ -24,7 +30,10 @@ pub struct Map {
     npcs: Vec<Npc>,
     npcs_initialized: bool,
     characters: HashMap<i32, Character>,
+    spatial_grid: SpatialGrid,
+    profile_cache: HashMap<i32, PlayerProfile>,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     quake_ticks: i32,
     arena_ticks: i32,
     arena_players: Vec<ArenaPlayer>,
@@ -37,6 +46,7 @@ pub struct Map {
     wedding: Option<Wedding>,
     wedding_ticks: i32,
     evacuate_ticks: Option<i32>,
+    quest_cooldown: i32,
     rng: Rng,
 }
 
@@ -67,11 +77,16 @@ mod trade;
 mod utils;
 
 impl Map {
+    pub fn id(&self) -> i32 {
+        self.id
+    }
+
     pub fn new(
         id: i32,
         file_size: i32,
         file: Emf,
         db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
         world: WorldHandle,
         rx: UnboundedReceiver<Command>,
     ) -> Self {
@@ -117,7 +132,10 @@ impl Map {
             npcs: Vec::new(),
             npcs_initialized: false,
             characters: HashMap::new(),
+            spatial_grid: SpatialGrid::new(),
+            profile_cache: HashMap::new(),
             db,
+            saver,
             arena_ticks: 0,
             arena_players: Vec::new(),
             quake_ticks: 0,
@@ -130,6 +148,7 @@ impl Map {
             wedding: None,
             wedding_ticks: 0,
             evacuate_ticks: None,
+            quest_cooldown: 0,
             rng: new_seeded_rng(),
         }
     }
@@ -286,6 +305,10 @@ impl Map {
                 respond_to,
             } => self.get_character(player_id, respond_to),
 
+            Command::IsTileClear { coords, respond_to } => {
+                let _ = respond_to.send(self.is_tile_clear(&coords));
+            }
+
             Command::GetDimensions { respond_to } => {
                 let _ = respond_to.send(Coords {
                     x: self.file.width,
@@ -331,6 +354,9 @@ impl Map {
             Command::GetRidAndSize { respond_to } => {
                 self.get_rid_and_size(respond_to);
             }
+            Command::CountOpenNeighbors { coords, respond_to } => {
+                let _ = respond_to.send(self.count_open_neighbors(&coords));
+            }
             Command::GetPlayerCount { respond_to, filter } => {
                 let _ = respond_to.send(self.characters.values().filter(|c| filter(c)).count());
             }
@@ -353,6 +379,10 @@ impl Map {
             Command::GiveKarma { player_id, amount } => self.give_karma(player_id, amount),
 
             Command::RemoveKarma { player_id, amount } => self.remove_karma(player_id, amount),
+
+            Command::RemoveExperience { player_id, amount } => {
+                self.remove_experience(player_id, amount)
+            }
 
             Command::LoseItem {
                 player_id,
@@ -486,7 +516,7 @@ impl Map {
 
             Command::RecoverNpcs => self.recover_npcs(),
 
-            Command::RecoverPlayers => self.recover_players(),
+            Command::TimedPlayerCounters => self.timed_player_counters(),
 
             Command::RemoveBoardPost {
                 player_id,
@@ -578,8 +608,7 @@ impl Map {
             } => self.reset_character(player_id, npc_index),
 
             Command::SaveAsync { respond_to } => {
-                self.save().await;
-                let _ = respond_to.send(());
+                self.save(respond_to);
             }
 
             Command::SayIDo { player_id } => self.say_i_do(player_id),
@@ -688,13 +717,13 @@ impl Map {
 
             Command::TimedDropProtection => self.timed_drop_protection(),
 
-            Command::TimedGhost => self.timed_ghost(),
-
             Command::TimedAutoPickup => self.timed_auto_pickup(),
 
             Command::TimedCleanup => self.timed_cleanup(),
 
             Command::TimedUsage => self.timed_usage(),
+
+            Command::TimedProfileSync => self.timed_profile_sync(),
 
             Command::ToggleHidden { player_id } => self.toggle_hidden(player_id),
 
@@ -737,9 +766,10 @@ impl Map {
 
             Command::Walk {
                 player_id: target_player_id,
+                action,
                 direction,
                 coords,
-            } => self.walk(target_player_id, direction, coords),
+            } => self.walk(target_player_id, action, direction, coords),
 
             Command::WithdrawGold {
                 player_id,

@@ -3,9 +3,9 @@ use eolib::protocol::net::{PacketAction, PacketFamily, server::PartyListServerPa
 use super::super::World;
 
 impl World {
-    pub async fn refresh_party(&self, player_id: i32) {
+    pub fn refresh_party(&self, player_id: i32) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player,
+            Some(entry) => &entry.handle,
             None => return,
         };
 
@@ -18,7 +18,7 @@ impl World {
             PacketAction::List,
             PacketFamily::Party,
             &PartyListServerPacket {
-                members: self.get_party_members(&party).await,
+                members: self.get_party_members(&party),
             },
         );
     }

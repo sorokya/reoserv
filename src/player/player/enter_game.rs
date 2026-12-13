@@ -8,7 +8,7 @@ use eolib::protocol::net::{
 use std::{io::Cursor, path::Path};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 
-use crate::{errors::WrongSessionIdError, player::ClientState, utils::is_deep};
+use crate::{errors::WrongSessionIdError, map::registry, player::ClientState, utils::is_deep};
 
 use super::Player;
 
@@ -40,16 +40,20 @@ impl Player {
             }
         };
 
-        let map = match self.world.get_map(character.map_id).await {
-            Ok(map) => map,
-            Err(e) => {
-                self.close(format!("Error getting map: {}", e)).await;
+        let map = match registry::get_map(character.map_id) {
+            Some(map) => map,
+            None => {
+                self.close(format!(
+                    "Error getting map: Map not found: {}",
+                    character.map_id
+                ))
+                .await;
                 return false;
             }
         };
 
         self.map = Some(map.clone());
-        self.state = ClientState::InGame;
+        self.set_state(ClientState::InGame);
 
         let items = character.items.clone();
         let spells = character.spells.clone();

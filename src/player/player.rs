@@ -1,32 +1,38 @@
-use std::{cell::RefCell, collections::VecDeque};
-
-use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use eolib::protocol::net::{PacketAction, PacketFamily, Version, server::GuildReplyServerPacket};
 use eolib::rng::Rng;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::{
+    sync::mpsc::{self, UnboundedReceiver},
+    task::JoinHandle,
+};
 
 use crate::{
-    character::Character, errors::InvalidStateError, map::MapHandle, utils::new_seeded_rng,
-    world::WorldHandle,
+    SETTINGS, character::Character, character_saver::CharacterSaverHandle,
+    errors::InvalidStateError, map::MapHandle, utils::new_seeded_rng, world::WorldHandle,
 };
 
 use super::{
-    Captcha, ClientState, Command, PartyRequest, Socket, WarpSession, packet_bus::PacketBus,
+    Captcha, ClientState, Command, PartyRequest, WarpSession,
+    packet_bus::{IncomingFrame, Outgoing, PacketBus, PlayerConnection},
 };
 
 pub struct Player {
     pub id: i32,
     pub span: tracing::Span,
     pub rx: UnboundedReceiver<Command>,
-    pub queue: RefCell<VecDeque<Bytes>>,
+    pub packets: mpsc::Receiver<IncomingFrame>,
+    pub reader_task: JoinHandle<()>,
+    pub writer: mpsc::Sender<Outgoing>,
+    pub writer_task: JoinHandle<()>,
     pub bus: PacketBus,
     pub world: WorldHandle,
     pub map: Option<MapHandle>,
     account_id: i32,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     pub state: ClientState,
     ip: String,
+    hdid: Option<String>,
     pub connected_at: DateTime<Utc>,
     pub closed: bool,
     login_attempts: i32,
@@ -51,10 +57,16 @@ pub struct Player {
     captcha: Option<Captcha>,
     timestamp: i32,
     spell_id: Option<i32>,
+    spell_expected_timestamp: Option<i32>,
     rng: Rng,
+    drop_budget: TickBudget,
+    local_chat_budget: TickBudget,
+    global_chat_budget: TickBudget,
 }
 
 mod account;
+mod budget;
+use budget::TickBudget;
 mod arena_die;
 mod cancel_trade;
 mod close;
@@ -80,15 +92,27 @@ mod update_captcha;
 mod update_chest_content;
 
 impl Player {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: i32,
-        socket: Socket,
+        connection: PlayerConnection,
         ip: String,
         connected_at: DateTime<Utc>,
         rx: UnboundedReceiver<Command>,
         world: WorldHandle,
         db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
     ) -> Self {
+        let PlayerConnection {
+            packets,
+            reader_task,
+            writer,
+            writer_task,
+            writer_closed: _,
+            server_enryption_multiple,
+            is_websocket,
+        } = connection;
+
         let span = tracing::info_span!(
             "player_session",
             player_id = id,
@@ -97,21 +121,31 @@ impl Player {
             character_name = tracing::field::Empty,
             admin_level = tracing::field::Empty,
         );
+        let settings = SETTINGS.load();
+        let drop_budget = TickBudget::new(settings.ground_items.drop_budget);
+        let local_chat_budget = TickBudget::new(settings.chat.local_budget);
+        let global_chat_budget = TickBudget::new(settings.chat.global_budget);
+
         Self {
             id,
             span,
-            bus: PacketBus::new(socket),
+            packets,
+            reader_task,
+            writer: writer.clone(),
+            writer_task,
+            bus: PacketBus::new(writer, server_enryption_multiple, is_websocket),
             connected_at,
             rx,
             world,
             db,
-            queue: RefCell::new(VecDeque::new()),
+            saver,
             map: None,
             closed: false,
             account_id: 0,
             state: ClientState::Uninitialized,
             login_attempts: 0,
             ip,
+            hdid: None,
             character: None,
             character_id: None,
             character_name: None,
@@ -133,7 +167,11 @@ impl Player {
             captcha: None,
             timestamp: 0,
             spell_id: None,
+            spell_expected_timestamp: None,
             rng: new_seeded_rng(),
+            drop_budget,
+            local_chat_budget,
+            global_chat_budget,
         }
     }
 
@@ -142,6 +180,11 @@ impl Player {
         self.span.record("character_name", character.name.as_str());
         self.span
             .record("admin_level", i32::from(character.admin_level));
+    }
+
+    pub fn set_state(&mut self, state: ClientState) {
+        self.state = state;
+        self.world.set_player_state(self.id, state);
     }
 
     pub async fn handle_command(&mut self, command: Command) {
@@ -160,9 +203,27 @@ impl Player {
                 if let Some(character) = self.character.as_ref() {
                     let _ = respond_to.send(Ok(Box::new(character.to_owned())));
                 } else if let Some(map) = self.map.as_ref() {
-                    if let Ok(Some(character)) = map.get_character(self.id).await {
-                        let _ = respond_to.send(Ok(character));
-                    }
+                    // Don't block the player actor on a busy map: fetch the character from
+                    // the map in a detached task and answer the caller when it comes back.
+                    let map = map.to_owned();
+                    let player_id = self.id;
+                    let state = self.state;
+                    tokio::spawn(async move {
+                        match map.get_character(player_id).await {
+                            Ok(Some(character)) => {
+                                let _ = respond_to.send(Ok(character));
+                            }
+                            Ok(None) => {
+                                let _ = respond_to
+                                    .send(Err(InvalidStateError::new(ClientState::InGame, state)));
+                            }
+                            Err(e) => {
+                                tracing::warn!("Failed to get character: {}", e);
+                                let _ = respond_to
+                                    .send(Err(InvalidStateError::new(ClientState::InGame, state)));
+                            }
+                        }
+                    });
                 } else {
                     let _ = respond_to
                         .send(Err(InvalidStateError::new(ClientState::InGame, self.state)));
@@ -179,14 +240,8 @@ impl Player {
             Command::GetPlayerId { respond_to } => {
                 let _ = respond_to.send(self.id);
             }
-            Command::GetPartyRequest { respond_to } => {
-                let _ = respond_to.send(self.party_request);
-            }
             Command::GetInteractPlayerId { respond_to } => {
                 let _ = respond_to.send(self.interact_player_id);
-            }
-            Command::GetState { respond_to } => {
-                let _ = respond_to.send(self.state);
             }
             Command::IsTradeAccepted { respond_to } => {
                 let _ = respond_to.send(self.trade_accepted);
@@ -212,13 +267,6 @@ impl Player {
                     .await;
             }
             Command::SendServerMessage(message) => self.send_server_message(&message).await,
-            Command::Send(action, family, data) => {
-                let _ = self.bus.send_buf(action, family, data).await;
-            }
-            Command::SendAwait(action, family, data, respond_to) => {
-                let _ = self.bus.send_buf(action, family, data).await;
-                let _ = respond_to.send(());
-            }
             Command::SetBoardId(board_id) => {
                 self.board_id = Some(board_id);
             }
@@ -233,6 +281,7 @@ impl Player {
             }
             Command::SetPartyRequest(request) => {
                 self.party_request = request;
+                self.world.set_player_party_request(self.id, request);
             }
             Command::SetSleepCost(cost) => {
                 self.sleep_cost = Some(cost);

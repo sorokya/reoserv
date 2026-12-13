@@ -7,6 +7,7 @@ use eolib::protocol::net::{PacketAction, PacketFamily};
 use crate::SETTINGS;
 use crate::character::Character;
 use crate::errors::DataNotFoundError;
+use crate::map::registry;
 use crate::player::ClientState;
 
 use super::super::Player;
@@ -45,7 +46,12 @@ impl Player {
                 return true;
             }
         };
-        if player_count >= SETTINGS.load().server.max_players {
+        if player_count > SETTINGS.load().server.max_players
+            && !crate::connection_log::is_reserved_ip(
+                &self.ip,
+                &SETTINGS.load().server.reserved_ips,
+            )
+        {
             let _ = self
                 .bus
                 .send(
@@ -93,8 +99,8 @@ impl Player {
             character.coords = character.get_spawn_coords();
         }
 
-        if self.world.get_map(character.map_id).await.is_err() {
-            if self.world.get_map(SETTINGS.load().rescue.map).await.is_ok() {
+        if registry::get_map(character.map_id).is_none() {
+            if registry::get_map(SETTINGS.load().rescue.map).is_some() {
                 character.map_id = SETTINGS.load().rescue.map;
                 character.coords = Coords {
                     x: SETTINGS.load().rescue.x,
@@ -110,6 +116,21 @@ impl Player {
             }
         }
 
+        // boxed in on all four sides: move to the rescue spot, as the original
+        if let Some(map) = registry::get_map(character.map_id) {
+            match map.count_open_neighbors(character.coords).await {
+                Ok(0) => {
+                    character.map_id = SETTINGS.load().rescue.map;
+                    character.coords = Coords {
+                        x: SETTINGS.load().rescue.x,
+                        y: SETTINGS.load().rescue.y,
+                    };
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("Failed to count open neighbors: {}", e),
+            }
+        }
+
         let select_character = match self.get_welcome_request_data(&character).await {
             Ok(select_character) => select_character,
             Err(e) => {
@@ -119,12 +140,16 @@ impl Player {
             }
         };
 
-        self.world
-            .add_character(self.id, character.name.clone(), character.guild_tag.clone());
+        self.world.add_character(
+            self.id,
+            character.name.clone(),
+            character.guild_tag.clone(),
+            self.hdid.clone().unwrap_or_default(),
+        );
 
         self.record_character(&character);
         self.character = Some(character);
-        self.state = ClientState::EnteringGame;
+        self.set_state(ClientState::EnteringGame);
 
         let _ = self
             .bus

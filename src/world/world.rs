@@ -1,26 +1,33 @@
 use crate::{
-    connection_log::ConnectionLog, errors::DataNotFoundError, map::MapHandle, player::PlayerHandle,
+    SETTINGS, character_saver::CharacterSaverHandle, connection_log::ConnectionLog, map::MapHandle,
 };
 
-use super::{Command, Party, load_maps::load_maps};
+use super::{Command, Party, PlayerDirectory, PlayerIdAllocator, load_maps::load_maps};
 use chrono::Utc;
-use std::collections::HashMap;
-use tokio::sync::mpsc::UnboundedReceiver;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tokio::sync::{Notify, mpsc::UnboundedReceiver};
 
 #[derive(Debug)]
 pub struct World {
     pub rx: UnboundedReceiver<Command>,
-    players: HashMap<i32, PlayerHandle>,
+    players: PlayerDirectory,
     accounts: Vec<i32>,
     pending_logins: Vec<i32>,
-    characters: HashMap<String, i32>,
     guilds: HashMap<String, Vec<i32>>,
     db: crate::db::DbHandle,
+    saver: CharacterSaverHandle,
     maps: Option<HashMap<i32, MapHandle>>,
     parties: Vec<Party>,
+    party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+    kill_counters: Arc<RwLock<HashMap<String, i32>>>,
     npc_act_ticks: i32,
     item_spawn_ticks: i32,
-    player_recover_ticks: i32,
     npc_recover_ticks: i32,
     quake_ticks: i32,
     spike_ticks: i32,
@@ -28,8 +35,13 @@ pub struct World {
     second_ticks: i32,
     auto_pickup_ticks: i32,
     global_locked: bool,
+    kill_counters_cleared: bool,
     connection_log: ConnectionLog,
     start_time: i64,
+    tick_pending: Arc<AtomicBool>,
+    save_in_progress: Arc<AtomicBool>,
+    save_finished: Arc<Notify>,
+    player_id_allocator: Arc<PlayerIdAllocator>,
 }
 
 mod add_player;
@@ -39,7 +51,6 @@ mod disband_guild;
 mod drop_player;
 mod find_player;
 mod get_character_by_name;
-mod get_next_player_id;
 mod party;
 mod reload_map;
 mod request_player_list;
@@ -49,20 +60,29 @@ mod shutdown;
 mod tick;
 
 impl World {
-    pub fn new(rx: UnboundedReceiver<Command>, db: crate::db::DbHandle) -> Self {
+    pub fn new(
+        rx: UnboundedReceiver<Command>,
+        db: crate::db::DbHandle,
+        saver: CharacterSaverHandle,
+        tick_pending: Arc<AtomicBool>,
+        player_id_allocator: Arc<PlayerIdAllocator>,
+        party_members: Arc<RwLock<HashMap<i32, Vec<i32>>>>,
+        kill_counters: Arc<RwLock<HashMap<String, i32>>>,
+    ) -> Self {
         Self {
             rx,
             db,
-            players: HashMap::new(),
+            saver,
+            players: PlayerDirectory::new(),
             accounts: Vec::new(),
             pending_logins: Vec::new(),
-            characters: HashMap::new(),
             guilds: HashMap::new(),
             maps: None,
             parties: Vec::new(),
+            party_members,
+            kill_counters,
             npc_act_ticks: 0,
             item_spawn_ticks: 0,
-            player_recover_ticks: 0,
             npc_recover_ticks: 0,
             quake_ticks: 0,
             spike_ticks: 0,
@@ -70,8 +90,24 @@ impl World {
             second_ticks: 0,
             auto_pickup_ticks: 0,
             global_locked: false,
+            kill_counters_cleared: false,
             connection_log: ConnectionLog::new(),
             start_time: Utc::now().timestamp(),
+            tick_pending,
+            save_in_progress: Arc::new(AtomicBool::new(false)),
+            save_finished: Arc::new(Notify::new()),
+            player_id_allocator,
+        }
+    }
+
+    fn rebuild_party_cache(&self) {
+        if let Ok(mut cache) = self.party_members.write() {
+            cache.clear();
+            for party in &self.parties {
+                for member_id in &party.members {
+                    cache.insert(*member_id, party.members.clone());
+                }
+            }
         }
     }
 
@@ -81,14 +117,22 @@ impl World {
                 player_id,
                 target_player_id,
                 request_type,
-            } => {
-                self.accept_party_request(player_id, target_player_id, request_type)
-                    .await
-            }
+            } => self.accept_party_request(player_id, target_player_id, request_type),
 
             Command::AddConnection { ip, respond_to } => {
                 self.connection_log.add_connection(&ip);
+                let settings = SETTINGS.load();
+                let retention = i64::from(settings.server.ip_reconnect_limit)
+                    .max(i64::from(settings.server.malformed_packet_block));
+                self.connection_log.prune_expired(Utc::now(), retention);
                 let _ = respond_to.send(());
+            }
+
+            Command::BlockIpForMalformedPacket { ip } => {
+                let seconds = SETTINGS.load().server.malformed_packet_block;
+                if seconds > 0 {
+                    self.connection_log.block_malformed(&ip, i64::from(seconds));
+                }
             }
 
             Command::AddLoggedInAccount { account_id } => {
@@ -108,8 +152,9 @@ impl World {
                 player_id,
                 name,
                 guild_tag,
+                hdid,
             } => {
-                self.characters.insert(name, player_id);
+                self.players.add_character(player_id, name, hdid);
                 if let Some(guild_tag) = guild_tag {
                     match self.guilds.get_mut(&guild_tag) {
                         Some(guild) => {
@@ -134,40 +179,26 @@ impl World {
                 }
             },
 
-            Command::AddPlayer {
-                respond_to,
-                player_id,
-                player,
-            } => self.add_player(player_id, player, respond_to),
+            Command::AddPlayer { player_id, player } => self.add_player(player_id, player),
 
-            Command::BroadcastAdminMessage { name, message } => {
-                self.broadcast_admin_message(&name, &message).await
+            Command::BroadcastAdminMessageFromPlayer { player_id, message } => {
+                self.broadcast_admin_message_from_player(player_id, &message)
             }
 
-            Command::BroadcastAnnouncement { name, message } => {
-                self.broadcast_announcement(&name, &message).await
+            Command::BroadcastAnnouncementFromPlayer { player_id, message } => {
+                self.broadcast_announcement_from_player(player_id, &message)
             }
 
-            Command::BroadcastGlobalMessage {
-                player_id: target_player_id,
-                name,
-                message,
-            } => {
-                self.broadcast_global_message(target_player_id, &name, &message)
-                    .await
+            Command::BroadcastGlobalMessageFromPlayer { player_id, message } => {
+                self.broadcast_global_message_from_player(player_id, &message)
             }
 
             Command::BroadcastPartyMessage { player_id, message } => {
                 self.broadcast_party_message(player_id, message);
             }
 
-            Command::BroadcastGuildMessage {
-                player_id,
-                guild_tag,
-                name,
-                message,
-            } => {
-                self.broadcast_guild_message(player_id, guild_tag, name, message);
+            Command::BroadcastGuildMessageFromPlayer { player_id, message } => {
+                self.broadcast_guild_message_from_player(player_id, &message);
             }
 
             Command::DisbandGuild { guild_tag } => self.disband_guild(guild_tag),
@@ -178,18 +209,10 @@ impl World {
                 account_id,
                 character_name,
                 guild_tag,
-                respond_to,
-            } => self.drop_player(
-                player_id,
-                ip,
-                account_id,
-                character_name,
-                guild_tag,
-                respond_to,
-            ),
+            } => self.drop_player(player_id, ip, account_id, character_name, guild_tag),
 
             Command::GetCharacterByName { name, respond_to } => {
-                let _ = respond_to.send(self.get_character_by_name(&name).await);
+                self.get_character_by_name(&name, respond_to);
             }
 
             Command::GetConnectionCount { respond_to } => {
@@ -204,35 +227,23 @@ impl World {
                 let _ = respond_to.send(self.connection_log.get_last_connect(&ip));
             }
 
-            Command::GetMap { map_id, respond_to } => {
-                let maps = self.maps.as_ref().expect("maps not loaded");
-                match maps.get(&map_id) {
-                    Some(map) => {
-                        let _ = respond_to.send(Ok(map.to_owned()));
-                    }
-                    None => {
-                        tracing::warn!("Map not found: {}", map_id);
-                        let _ = respond_to.send(Err(Box::new(DataNotFoundError::new(
-                            "Map".to_string(),
-                            map_id,
-                        ))));
-                    }
-                }
-            }
-
-            Command::GetNextPlayerId { respond_to } => {
-                let _ = respond_to.send(self.get_next_player_id(300));
+            Command::IsIpBlocked { ip, respond_to } => {
+                let _ = respond_to.send(self.connection_log.is_blocked(&ip));
             }
 
             Command::GetPlayer {
                 player_id,
                 respond_to,
             } => {
-                let _ = respond_to.send(self.players.get(&player_id).cloned());
+                let _ = respond_to.send(
+                    self.players
+                        .get(&player_id)
+                        .map(|entry| entry.handle.clone()),
+                );
             }
 
             Command::GetPlayerCount { respond_to } => {
-                let _ = respond_to.send(self.characters.len() as i32);
+                let _ = respond_to.send(self.players.character_count() as i32);
             }
 
             Command::GetStartTime { respond_to } => {
@@ -257,8 +268,9 @@ impl World {
             }
 
             Command::LoadMapFiles { world, respond_to } => {
-                match load_maps(self.db.to_owned(), world).await {
+                match load_maps(self.db.to_owned(), self.saver.clone(), world).await {
                     Ok(maps) => {
+                        crate::map::registry::set_maps(maps.clone());
                         self.maps = Some(maps);
                         let _ = respond_to.send(());
                     }
@@ -295,23 +307,39 @@ impl World {
                 player_id,
                 reportee_name,
                 message,
-            } => self.report_player(player_id, reportee_name, message).await,
+            } => self.report_player(player_id, reportee_name, message),
 
-            Command::RequestPartyList { player_id } => self.refresh_party(player_id).await,
+            Command::RequestPartyList { player_id } => self.refresh_party(player_id),
 
             Command::ReloadMap { map_id } => self.reload_map(map_id).await,
 
-            Command::Save => self.save_async().await,
+            Command::Save => self.save_async(),
 
             Command::SendAdminMessage { player_id, message } => {
-                self.send_admin_message(player_id, message).await
+                self.send_admin_message(player_id, message)
+            }
+
+            Command::SendAdminInteractLines { player_id, lines } => {
+                self.send_admin_interact_lines(player_id, lines)
             }
 
             Command::SendPrivateMessage {
                 player_id,
                 to,
                 message,
-            } => self.send_private_message(player_id, &to, &message).await,
+            } => self.send_private_message(player_id, &to, &message),
+
+            Command::SetPlayerState { player_id, state } => {
+                self.players.set_state(player_id, state);
+            }
+
+            Command::SetPlayerPartyRequest { player_id, request } => {
+                self.players.set_party_request(player_id, request);
+            }
+
+            Command::UpdatePlayerProfile { player_id, profile } => {
+                self.players.set_profile(player_id, profile);
+            }
 
             Command::SetCharacterProperty {
                 name,
@@ -329,6 +357,7 @@ impl World {
             Command::Shutdown { respond_to } => self.shutdown(respond_to).await,
 
             Command::Tick => {
+                self.tick_pending.store(false, Ordering::Release);
                 self.tick().await;
             }
 
@@ -347,10 +376,7 @@ impl World {
                 admin_name,
                 duration,
                 silent,
-            } => {
-                self.ban_player(victim_name, admin_name, duration, silent)
-                    .await
-            }
+            } => self.ban_player(victim_name, admin_name, duration, silent),
 
             Command::FindPlayer { player_id, name } => self.find_player(player_id, name),
 
@@ -377,7 +403,7 @@ impl World {
                 admin_name,
             } => self.mute_player(victim_name, admin_name),
 
-            Command::Quake { magnitude } => self.quake(magnitude),
+            Command::Quake { map_id, magnitude } => self.quake(map_id, magnitude),
 
             Command::RequestPlayerInfo {
                 player_id,

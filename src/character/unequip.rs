@@ -1,4 +1,7 @@
-use eolib::protocol::{net::Item, r#pub::ItemType};
+use eolib::protocol::{
+    net::Item,
+    r#pub::{ItemSpecial, ItemType},
+};
 use eoplus::Arg;
 
 use crate::{ITEM_DB, QUEST_DB};
@@ -16,6 +19,10 @@ impl Character {
             Some(item) => item,
             None => return false,
         };
+
+        if item_record.special == ItemSpecial::Cursed {
+            return false;
+        }
 
         match item_record.r#type {
             ItemType::Weapon => {

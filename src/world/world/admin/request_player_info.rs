@@ -11,18 +11,17 @@ use super::super::World;
 impl World {
     // TODO: Work when player offline
     pub fn request_player_info(&mut self, player_id: i32, name: String) {
+        if self.deny_admin_target_by_id(player_id, &name, true) {
+            return;
+        }
+
         let player = match self.players.get(&player_id) {
-            Some(player) => player.to_owned(),
+            Some(entry) => entry.handle.clone(),
             None => return,
         };
 
-        let target_player_id = match self.characters.get(&name) {
-            Some(player_id) => player_id,
-            None => return,
-        };
-
-        let target = match self.players.get(target_player_id) {
-            Some(player) => player.to_owned(),
+        let target = match self.players.handle_by_name(&name) {
+            Some(player) => player,
             None => return,
         };
 
@@ -68,7 +67,14 @@ impl World {
                             evade: character.evasion,
                             armor: character.armor,
                         },
-                        elemental_stats: CharacterElementalStats::default(),
+                        elemental_stats: CharacterElementalStats {
+                            light: character.element_resistances[1],
+                            dark: character.element_resistances[2],
+                            fire: character.element_resistances[6],
+                            water: character.element_resistances[5],
+                            earth: character.element_resistances[3],
+                            wind: character.element_resistances[4],
+                        },
                     },
                     gold_bank: character.gold_bank,
                     weight: character.get_weight(),

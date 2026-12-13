@@ -20,6 +20,11 @@ impl Map {
             None => return,
         };
 
+        // Spells can only be levelled up to 100
+        if skill.level >= 100 {
+            return;
+        }
+
         skill.level += 1;
         character.skill_points -= 1;
 

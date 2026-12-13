@@ -1,3 +1,8 @@
+use std::time::Duration;
+
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+pub const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
+
 mod capitalize;
 pub use capitalize::capitalize;
 mod dressed_for_wedding;
@@ -6,8 +11,12 @@ pub use dressed_for_wedding::dressed_for_wedding;
 mod get_lang_string;
 mod get_guild_ranks;
 pub use get_guild_ranks::get_guild_ranks;
+mod can_recruit;
+pub use can_recruit::can_recruit;
 mod in_range;
-pub use in_range::{get_distance, in_client_range, in_range};
+pub use in_range::{get_distance, in_client_range, in_item_view_ring, in_range, in_view_ring};
+mod take_nearest;
+pub use take_nearest::{MAX_NEARBY_CHARACTERS, MAX_NEARBY_NPCS, take_nearest};
 mod format_duration;
 pub use format_duration::format_duration;
 mod get_board_tile_spec;
@@ -21,7 +30,7 @@ pub use load_class_file::load_class_file;
 mod load_drop_file;
 pub use load_drop_file::load_drop_file;
 mod load_inn_file;
-pub use load_inn_file::load_inn_file;
+pub use load_inn_file::{InnFileExt, load_inn_file};
 mod load_item_file;
 pub use load_item_file::load_item_file;
 mod load_npc_file;

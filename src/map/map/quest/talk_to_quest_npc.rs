@@ -12,9 +12,10 @@ use eolib::protocol::{
 };
 use eoplus::{Arg, Quest};
 
-use crate::{NPC_DB, QUEST_DB, utils::in_client_range};
+use crate::{NPC_DB, QUEST_DB, SETTINGS, character::QuestProgress, utils::in_client_range};
 
 use super::super::Map;
+use super::try_take_quest_cooldown;
 
 impl Map {
     pub fn talk_to_quest_npc(
@@ -45,9 +46,14 @@ impl Map {
         }
 
         let quest_db = QUEST_DB.load();
+        let max_active = SETTINGS.load().quests.max_active;
         let quests_for_npc = quest_db
             .iter()
             .filter(|(id, quest)| {
+                if !can_start_quest(&character.quests, **id, max_active) {
+                    return false;
+                }
+
                 let progress = character.get_quest_progress(**id);
                 quest.states[progress.state as usize]
                     .actions
@@ -169,23 +175,29 @@ impl Map {
             },
         );
 
-        let messages = quest.states[progress.state as usize]
-            .actions
-            .iter()
-            .filter_map(|action| {
-                if action.name == "AddNpcChat" && action.args[0] == Arg::Int(npc_data.behavior_id) {
-                    Some(match &action.args[1] {
-                        Arg::Str(message) => message.to_owned(),
-                        _ => {
-                            tracing::error!("Invalid argument for AddNpcChat");
-                            return None;
-                        }
-                    })
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<String>>();
+        let messages = if try_take_quest_cooldown(&mut self.quest_cooldown) {
+            quest.states[progress.state as usize]
+                .actions
+                .iter()
+                .filter_map(|action| {
+                    if action.name == "AddNpcChat"
+                        && action.args[0] == Arg::Int(npc_data.behavior_id)
+                    {
+                        Some(match &action.args[1] {
+                            Arg::Str(message) => message.to_owned(),
+                            _ => {
+                                tracing::error!("Invalid argument for AddNpcChat");
+                                return None;
+                            }
+                        })
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<String>>()
+        } else {
+            Vec::new()
+        };
 
         if !messages.is_empty() {
             let packet = QuestReportServerPacket {
@@ -200,5 +212,76 @@ impl Map {
                 packet,
             );
         }
+    }
+}
+
+fn active_quest_count(quests: &[QuestProgress]) -> usize {
+    quests
+        .iter()
+        .filter(|quest| quest.done_at.is_none())
+        .count()
+}
+
+fn can_start_quest(quests: &[QuestProgress], quest_id: i32, max_active: usize) -> bool {
+    max_active == 0
+        || quests.iter().any(|quest| quest.id == quest_id)
+        || active_quest_count(quests) < max_active
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::{QuestProgress, active_quest_count, can_start_quest};
+
+    fn active(id: i32) -> QuestProgress {
+        QuestProgress {
+            id,
+            ..Default::default()
+        }
+    }
+
+    fn completed(id: i32) -> QuestProgress {
+        QuestProgress {
+            id,
+            state: 1,
+            done_at: Some(Utc::now().naive_utc()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn counts_only_active_quests() {
+        let quests = vec![active(1), active(2), completed(3)];
+
+        assert_eq!(active_quest_count(&quests), 2);
+    }
+
+    #[test]
+    fn allows_a_new_quest_below_the_cap() {
+        let quests = vec![active(1)];
+
+        assert!(can_start_quest(&quests, 2, 2));
+    }
+
+    #[test]
+    fn blocks_a_new_quest_at_the_cap() {
+        let quests = vec![active(1), active(2)];
+
+        assert!(!can_start_quest(&quests, 3, 2));
+    }
+
+    #[test]
+    fn allows_an_existing_quest_at_the_cap() {
+        let quests = vec![active(1), active(2)];
+
+        assert!(can_start_quest(&quests, 2, 2));
+    }
+
+    #[test]
+    fn zero_means_no_cap() {
+        let quests = (0..20).map(active).collect::<Vec<_>>();
+
+        assert!(can_start_quest(&quests, 99, 0));
     }
 }

@@ -21,7 +21,9 @@ use once_cell::sync::Lazy;
 #[macro_use]
 mod utils;
 mod arenas;
+mod ban;
 mod character;
+mod character_saver;
 mod config_watcher;
 mod db;
 mod deep;
@@ -46,6 +48,8 @@ mod packet_rate_limits;
 use packet_rate_limits::PacketRateLimits;
 mod global_drops;
 use global_drops::GlobalDrops;
+mod word_filter;
+use word_filter::WordFilter;
 mod sln;
 use sln::ping_sln;
 mod world;
@@ -94,6 +98,9 @@ static EMAILS: Lazy<ArcSwap<Emails>> =
 static GLOBAL_DROPS: Lazy<ArcSwap<GlobalDrops>> =
     Lazy::new(|| ArcSwap::from_pointee(GlobalDrops::new().expect("Failed to load global drops!")));
 
+static WORD_FILTER: Lazy<ArcSwap<WordFilter>> =
+    Lazy::new(|| ArcSwap::from_pointee(WordFilter::new().expect("Failed to load word filter!")));
+
 static CLASS_DB: Lazy<ArcSwap<Ecf>> =
     Lazy::new(|| ArcSwap::from_pointee(load_class_file().expect("Failed to load ECF file!")));
 
@@ -127,6 +134,57 @@ static QUEST_DB: Lazy<ArcSwap<HashMap<i32, Quest>>> =
 
 static EXP_TABLE: Lazy<ArcSwap<[i32; 254]>> = Lazy::new(|| ArcSwap::from_pointee(load_exp_table()));
 
+const SQLITE_MAX_POOL_SIZE: usize = 4;
+
+async fn build_db_connections(
+    settings: &settings::Database,
+    count: usize,
+) -> anyhow::Result<Vec<Connection>> {
+    let count = count.max(1);
+
+    match settings.driver.as_str() {
+        "mysql" => {
+            let url = format!(
+                "mysql://{}:{}@{}:{}/{}",
+                settings.username, settings.password, settings.host, settings.port, settings.name
+            );
+            let mut connections = Vec::with_capacity(count);
+
+            for _ in 0..count {
+                let conn = mysql_async::Conn::from_url(&url).await?;
+                connections.push(Connection::Mysql(crate::db::MysqlConnection {
+                    conn,
+                    url: url.clone(),
+                }));
+            }
+
+            Ok(connections)
+        }
+        "sqlite" => {
+            // SQLite serializes writes, so a large primary pool only adds contention.
+            let count = count.min(SQLITE_MAX_POOL_SIZE);
+            let path = format!("{}.db", settings.name);
+            let mut connections = Vec::with_capacity(count);
+
+            for _ in 0..count {
+                let conn = rusqlite::Connection::open(&path)?;
+                configure_sqlite_connection(&conn)?;
+                connections.push(Connection::Sqlite(conn));
+            }
+
+            Ok(connections)
+        }
+        other => anyhow::bail!("Unsupported database driver: {}", other),
+    }
+}
+
+fn configure_sqlite_connection(connection: &rusqlite::Connection) -> anyhow::Result<()> {
+    connection.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     crate::observability::init_tracing();
@@ -140,24 +198,14 @@ async fn main() -> anyhow::Result<()> {
         include_str!("../VERSION.txt")
     );
 
-    let db = DbHandle::new(match SETTINGS.load().database.driver.as_str() {
-        "mysql" => {
-            let url = format!(
-                "mysql://{}:{}@{}:{}/{}",
-                SETTINGS.load().database.username,
-                SETTINGS.load().database.password,
-                SETTINGS.load().database.host,
-                SETTINGS.load().database.port,
-                SETTINGS.load().database.name
-            );
-            let conn = mysql_async::Conn::from_url(&url).await?;
-            Connection::Mysql(crate::db::MysqlConnection { conn, url })
-        }
-        "sqlite" => Connection::Sqlite(
-            rusqlite::Connection::open(format!("{}.db", SETTINGS.load().database.name)).unwrap(),
-        ),
-        other => panic!("Unsupported database driver: {}", other),
-    });
+    let db = {
+        let settings = SETTINGS.load();
+        DbHandle::new_pool(
+            build_db_connections(&settings.database, settings.database.pool_size).await?,
+            build_db_connections(&settings.database, settings.database.background_pool_size)
+                .await?,
+        )
+    };
 
     crate::db::run_startup_migrations(&db, SETTINGS.load().database.driver.as_str()).await?;
 
@@ -190,7 +238,9 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Skills: {}", spell_db.skills.len());
     tracing::info!("Quests: {}", quest_db.len());
 
-    let world = WorldHandle::new(db.clone());
+    let saver = character_saver::CharacterSaverHandle::new(db.background());
+    let world = WorldHandle::new(db.clone(), saver.clone());
+    let player_id_allocator = world.player_id_allocator();
     {
         let world = world.clone();
         if let Err(e) = world.load_maps().await {
@@ -201,6 +251,7 @@ async fn main() -> anyhow::Result<()> {
     let mut tick_interval = time::interval(Duration::from_millis(
         SETTINGS.load().world.tick_rate as u64,
     ));
+    tick_interval.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let tick_world = world.clone();
     tokio::spawn(async move {
         loop {
@@ -265,9 +316,12 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    let mut server_world = world.clone();
+    let server_world = world.clone();
     let server_db = db.clone();
+    let server_saver = saver.clone();
+    let server_player_id_allocator = player_id_allocator.clone();
     tokio::spawn(async move {
+        #[allow(clippy::while_immutable_condition)]
         while server_world.is_alive {
             let (socket, addr) = match tcp_listener.accept().await {
                 Ok(connection) => connection,
@@ -291,23 +345,22 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
 
-            // Check reconnect rate limiting
+            if let Ok(true) = server_world.is_ip_blocked(&ip).await {
+                tracing::warn!("{} has been disconnected because it is blocked", addr);
+                continue;
+            }
+
+            // Check reconnect rate limiting (localhost is always allowed)
             match server_world.get_ip_last_connect(&ip).await {
-                Ok(Some(last_connect)) => {
-                    let time_since_last_connect = now - last_connect;
-                    if SETTINGS.load().server.ip_reconnect_limit != 0
-                        && time_since_last_connect.num_seconds()
-                            < SETTINGS.load().server.ip_reconnect_limit.into()
-                    {
+                Ok(last_connect) => {
+                    let limit = i64::from(SETTINGS.load().server.ip_reconnect_limit);
+                    if connection_log::is_reconnect_blocked(&ip, last_connect, limit, now) {
                         tracing::warn!(
                             "{} has been disconnected because it reconnected too quickly",
                             addr
                         );
                         continue;
                     }
-                }
-                Ok(None) => {
-                    // First connection from this IP, allow it
                 }
                 Err(e) => {
                     tracing::warn!("Failed to check last connect time for {}: {}", ip, e);
@@ -339,32 +392,36 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
 
-            let player_id = match server_world.get_next_player_id().await {
-                Ok(player_id) => player_id,
-                Err(e) => {
-                    tracing::warn!("Failed to get next player id: {}", e);
-                    let _ = server_world.drop_player(0, ip, 0, &None, &None).await;
+            let player_id = match server_player_id_allocator.allocate() {
+                Some(player_id) => player_id,
+                None => {
+                    tracing::warn!("{} has been disconnected because the server is full", addr);
+                    server_world.drop_player(0, ip, 0, &None, &None);
                     continue;
                 }
             };
 
-            let player = PlayerHandle::new(
+            let (player, unstarted_player) = PlayerHandle::new(
                 player_id,
                 Socket::Standard(socket),
                 ip.clone(),
                 now,
                 server_world.clone(),
                 server_db.clone(),
+                server_saver.clone(),
             );
             let player_handle = player.clone();
-            if let Err(e) = server_world.add_player(player_id, player).await {
+            if let Err(e) = server_world.add_player(player_id, player) {
                 tracing::warn!("Failed to add player: {}", e);
+                unstarted_player.start();
                 player_handle.close("Failed to add player".to_string());
-                let _ = server_world
-                    .drop_player(player_id, ip, 0, &None, &None)
-                    .await;
+                server_player_id_allocator.release(player_id);
+                server_world.drop_player(player_id, ip, 0, &None, &None);
                 continue;
             }
+
+            // Start the actor only after the world has the add_player queued (see UnstartedPlayer).
+            unstarted_player.start();
 
             let connection_count = match server_world.get_connection_count().await {
                 Ok(count) => count,
@@ -384,8 +441,11 @@ async fn main() -> anyhow::Result<()> {
     });
 
     if let Some(websocket_listener) = websocket_listener {
-        let mut websocket_world = world.clone();
+        let websocket_world = world.clone();
+        let websocket_saver = saver.clone();
+        let websocket_player_id_allocator = player_id_allocator.clone();
         tokio::spawn(async move {
+            #[allow(clippy::while_immutable_condition)]
             while websocket_world.is_alive {
                 let (socket, addr) = match websocket_listener.accept().await {
                     Ok(connection) => connection,
@@ -417,23 +477,22 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
 
-                // Check reconnect rate limiting
+                if let Ok(true) = websocket_world.is_ip_blocked(&ip).await {
+                    tracing::warn!("{} has been disconnected because it is blocked", addr);
+                    continue;
+                }
+
+                // Check reconnect rate limiting (localhost is always allowed)
                 match websocket_world.get_ip_last_connect(&ip).await {
-                    Ok(Some(last_connect)) => {
-                        let time_since_last_connect = now - last_connect;
-                        if SETTINGS.load().server.ip_reconnect_limit != 0
-                            && time_since_last_connect.num_seconds()
-                                < SETTINGS.load().server.ip_reconnect_limit.into()
-                        {
+                    Ok(last_connect) => {
+                        let limit = i64::from(SETTINGS.load().server.ip_reconnect_limit);
+                        if connection_log::is_reconnect_blocked(&ip, last_connect, limit, now) {
                             tracing::warn!(
                                 "{} has been disconnected because it reconnected too quickly",
                                 addr
                             );
                             continue;
                         }
-                    }
-                    Ok(None) => {
-                        // First connection from this IP, allow it
                     }
                     Err(e) => {
                         tracing::warn!("Failed to check last connect time for {}: {}", ip, e);
@@ -465,32 +524,36 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
 
-                let player_id = match websocket_world.get_next_player_id().await {
-                    Ok(player_id) => player_id,
-                    Err(e) => {
-                        tracing::warn!("Failed to get next player id: {}", e);
-                        let _ = websocket_world.drop_player(0, ip, 0, &None, &None).await;
+                let player_id = match websocket_player_id_allocator.allocate() {
+                    Some(player_id) => player_id,
+                    None => {
+                        tracing::warn!("{} has been disconnected because the server is full", addr);
+                        websocket_world.drop_player(0, ip, 0, &None, &None);
                         continue;
                     }
                 };
 
-                let player = PlayerHandle::new(
+                let (player, unstarted_player) = PlayerHandle::new(
                     player_id,
                     Socket::Web(websocket),
                     ip.clone(),
                     now,
                     websocket_world.clone(),
                     db.clone(),
+                    websocket_saver.clone(),
                 );
                 let player_handle = player.clone();
-                if let Err(e) = websocket_world.add_player(player_id, player).await {
+                if let Err(e) = websocket_world.add_player(player_id, player) {
                     tracing::warn!("Failed to add player: {}", e);
+                    unstarted_player.start();
                     player_handle.close("Failed to add player".to_string());
-                    let _ = websocket_world
-                        .drop_player(player_id, ip, 0, &None, &None)
-                        .await;
+                    websocket_player_id_allocator.release(player_id);
+                    websocket_world.drop_player(player_id, ip, 0, &None, &None);
                     continue;
                 }
+
+                // Start the actor only after the world has the add_player queued (see UnstartedPlayer).
+                unstarted_player.start();
 
                 let connection_count = match websocket_world.get_connection_count().await {
                     Ok(count) => count,
@@ -533,6 +596,12 @@ async fn main() -> anyhow::Result<()> {
         &GLOBAL_DROPS,
         GlobalDrops::reload,
         "GlobalDrops",
+    );
+    config_watcher::spawn_dir_watcher(
+        "config".into(),
+        &WORD_FILTER,
+        WordFilter::reload,
+        "WordFilter",
     );
     config_watcher::spawn_lang_watcher(&LANG);
     config_watcher::spawn_map_watcher(world.clone());

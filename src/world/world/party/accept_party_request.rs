@@ -5,23 +5,15 @@ use crate::player::PartyRequest;
 use super::super::World;
 
 impl World {
-    pub async fn accept_party_request(
+    pub fn accept_party_request(
         &mut self,
         player_id: i32,
         target_player_id: i32,
         request_type: PartyRequestType,
     ) {
-        let player = match self.players.get(&player_id) {
-            Some(player) => player,
+        let party_request = match self.players.get(&player_id) {
+            Some(entry) => entry.party_request,
             None => return,
-        };
-
-        let party_request = match player.get_party_request().await {
-            Ok(party_request) => party_request,
-            Err(e) => {
-                tracing::warn!("Failed to get party request: {}", e);
-                return;
-            }
         };
 
         match party_request {
@@ -32,9 +24,9 @@ impl World {
                 }
 
                 if self.player_in_party(actual_player_id) {
-                    self.join_party(player_id, actual_player_id).await;
+                    self.join_party(player_id, actual_player_id);
                 } else {
-                    self.create_party(actual_player_id, player_id).await;
+                    self.create_party(actual_player_id, player_id);
                 }
             }
             PartyRequest::Join(actual_player_id) => {
@@ -43,9 +35,9 @@ impl World {
                 }
 
                 if self.player_in_party(player_id) {
-                    self.join_party(actual_player_id, player_id).await;
+                    self.join_party(actual_player_id, player_id);
                 } else {
-                    self.create_party(player_id, actual_player_id).await;
+                    self.create_party(player_id, actual_player_id);
                 }
             }
             _ => {}

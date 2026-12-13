@@ -26,12 +26,19 @@ impl Map {
             return Err(anyhow::anyhow!("Item index collision"));
         }
 
+        let owner_account_id = self
+            .characters
+            .get(&owner)
+            .map(|character| character.account_id)
+            .unwrap_or(0);
+
         self.items.push(Item {
             index: self.item_index_counter,
             id,
             amount,
             coords,
             owner,
+            owner_account_id,
             protected_ticks,
         });
         Ok(self.item_index_counter)

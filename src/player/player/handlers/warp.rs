@@ -13,7 +13,7 @@ use eolib::{
     },
 };
 
-use crate::{SETTINGS, errors::WrongSessionIdError};
+use crate::{SETTINGS, errors::WrongSessionIdError, map::registry};
 
 use super::super::Player;
 
@@ -47,6 +47,15 @@ impl Player {
             return;
         }
 
+        if accept.map_id != warp_session.map_id {
+            tracing::warn!(
+                "Warp error: accepted map {} does not match warp map {}",
+                accept.map_id,
+                warp_session.map_id
+            );
+            return;
+        }
+
         if let Some(current_map) = &self.map {
             let character = match current_map
                 .leave(self.id, warp_session.animation, self.interact_player_id)
@@ -75,6 +84,13 @@ impl Player {
                 return;
             }
         };
+
+        // Leaving the old map is what LeaveMap rules see, before the map id changes
+        // (Packets.cpp:8379). A local warp to the same map does not leave it, and
+        // map 0 is only the internal holding map used during a respawn.
+        if character.map_id > 0 && character.map_id != warp_session.map_id {
+            character.left_map();
+        }
 
         character.map_id = warp_session.map_id;
         character.coords = warp_session.coords;
@@ -115,7 +131,7 @@ impl Player {
                 warp_type_data: None,
                 nearby: nearby_info,
             }
-        } else if let Ok(new_map) = self.world.get_map(accept.map_id).await {
+        } else if let Some(new_map) = registry::get_map(warp_session.map_id) {
             if let Err(e) = new_map
                 .enter(Box::new(character.clone()), warp_session.animation)
                 .await
@@ -141,7 +157,7 @@ impl Player {
                 warp_type: WarpType::MapSwitch,
                 warp_type_data: Some(WarpAgreeServerPacketWarpTypeData::MapSwitch(
                     WarpAgreeServerPacketWarpTypeDataMapSwitch {
-                        map_id: accept.map_id,
+                        map_id: warp_session.map_id,
                         warp_effect: warp_session.animation.unwrap_or(WarpEffect::None),
                     },
                 )),
@@ -154,10 +170,10 @@ impl Player {
                 y: SETTINGS.load().rescue.y,
             };
 
-            let map = match self.world.get_map(SETTINGS.load().rescue.map).await {
-                Ok(map) => map,
-                Err(err) => {
-                    tracing::error!("Rescue map not found! {}", err);
+            let map = match registry::get_map(SETTINGS.load().rescue.map) {
+                Some(map) => map,
+                None => {
+                    tracing::error!("Rescue map not found! {}", SETTINGS.load().rescue.map);
                     self.character = Some(character);
                     return;
                 }

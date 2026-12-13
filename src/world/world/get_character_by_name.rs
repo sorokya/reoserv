@@ -1,35 +1,28 @@
-use crate::{
-    character::Character,
-    errors::{CharacterNotFoundError, DataNotFoundError},
-};
+use tokio::sync::oneshot;
+
+use crate::{character::Character, errors::CharacterNotFoundError};
 
 use super::World;
 
 impl World {
-    pub async fn get_character_by_name(
+    pub fn get_character_by_name(
         &self,
         name: &str,
-    ) -> Result<Box<Character>, Box<dyn std::error::Error + Sync + Send>> {
-        let player_id = self.characters.get(name);
+        respond_to: oneshot::Sender<
+            Result<Box<Character>, Box<dyn std::error::Error + Sync + Send>>,
+        >,
+    ) {
+        let player = self.players.handle_by_name(name);
+        let name = name.to_string();
 
-        if player_id.is_none() {
-            return Err(Box::new(CharacterNotFoundError::new(name.to_string())));
-        }
+        tokio::spawn(async move {
+            let result = match player {
+                Some(player) => player.get_character().await,
+                None => Err(Box::new(CharacterNotFoundError::new(name))
+                    as Box<dyn std::error::Error + Sync + Send>),
+            };
 
-        let player_id = player_id.unwrap();
-
-        let player = self.players.get(player_id);
-
-        if player.is_none() {
-            return Err(Box::new(DataNotFoundError::new(
-                "Player".to_string(),
-                *player_id,
-            )));
-        }
-
-        let player = player.unwrap();
-
-        let character = player.get_character().await?;
-        Ok(character)
+            let _ = respond_to.send(result);
+        });
     }
 }

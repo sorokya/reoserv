@@ -9,9 +9,9 @@ use eolib::{
 use super::super::World;
 
 impl World {
-    pub async fn join_party(&mut self, player_id: i32, party_member_id: i32) {
+    pub fn join_party(&mut self, player_id: i32, party_member_id: i32) {
         let player = match self.players.get(&player_id) {
-            Some(player) => player,
+            Some(entry) => entry.handle.clone(),
             None => return,
         };
 
@@ -25,19 +25,24 @@ impl World {
         };
 
         party.members.push(player_id);
+        self.rebuild_party_cache();
 
-        let character = match player.get_character().await {
-            Ok(character) => character,
-            Err(_) => return,
+        let profile = match self
+            .players
+            .get(&player_id)
+            .and_then(|entry| entry.profile.as_ref())
+        {
+            Some(profile) => profile.clone(),
+            None => return,
         };
 
         let packet = PartyAddServerPacket {
             member: PartyMember {
                 player_id,
                 leader: false,
-                level: character.level,
-                hp_percentage: character.get_hp_percentage(),
-                name: character.name.clone(),
+                level: profile.level,
+                hp_percentage: profile.get_hp_percentage(),
+                name: profile.name,
             },
         };
 
@@ -69,14 +74,16 @@ impl World {
                 None => continue,
             };
 
-            member.send_buf(PacketAction::Add, PacketFamily::Party, buf.clone());
+            member
+                .handle
+                .send_buf(PacketAction::Add, PacketFamily::Party, buf.clone());
         }
 
         player.send(
             PacketAction::Create,
             PacketFamily::Party,
             &PartyCreateServerPacket {
-                members: self.get_party_members(party).await,
+                members: self.get_party_members(party),
             },
         );
     }

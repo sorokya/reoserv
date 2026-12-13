@@ -5,7 +5,7 @@ use eolib::protocol::{
         PacketAction, PacketFamily,
         server::{
             ArenaAcceptServerPacket, ArenaSpecServerPacket, AttackPlayerServerPacket,
-            AvatarReplyServerPacket, RecoverPlayerServerPacket,
+            AvatarReplyServerPacket, RecoverPlayerServerPacket, SitState,
         },
     },
     r#pub::{ItemSubtype, NpcType},
@@ -14,6 +14,7 @@ use eolib::protocol::{
 use crate::{
     ITEM_DB, NPC_DB, SETTINGS,
     character::Character,
+    formulas::{CombatKind, DamageInput, elements},
     map::map::ArenaPlayer,
     utils::{get_distance, get_next_coords},
 };
@@ -38,6 +39,10 @@ impl Map {
         };
 
         if !can_attack(character) {
+            return;
+        }
+
+        if character.sit_state != SitState::Stand {
             return;
         }
 
@@ -113,6 +118,24 @@ impl Map {
 
         target_coords.retain(|c| c != &attacker.coords);
 
+        let is_pk_map = self.file.r#type == MapType::Pk;
+
+        // On a pk map players in reach are chosen before any npc, even when an
+        // npc stands on an earlier tile (or on the same tile).
+        if is_pk_map {
+            for coords in &target_coords {
+                if let Some((target_player_id, _)) =
+                    self.characters.iter().find(|(_, character)| {
+                        !character.hidden
+                            && character.coords == *coords
+                            && !party_player_ids.contains(&character.player_id.unwrap())
+                    })
+                {
+                    return Some(AttackTarget::Player(*target_player_id));
+                }
+            }
+        }
+
         for coords in target_coords {
             if let Some(npc) = self
                 .npcs
@@ -122,26 +145,23 @@ impl Map {
                 return Some(AttackTarget::Npc(npc.index));
             }
 
-            if let Some((target_player_id, _)) = self.characters.iter().find(|(_, character)| {
-                !character.hidden
-                    && character.coords == coords
-                    && !party_player_ids.contains(&character.player_id.unwrap())
-            }) {
-                if self.file.r#type == MapType::Pk {
-                    return Some(AttackTarget::Player(*target_player_id));
-                }
-
-                if self
+            if !is_pk_map
+                && let Some((target_player_id, _)) =
+                    self.characters.iter().find(|(_, character)| {
+                        !character.hidden
+                            && character.coords == coords
+                            && !party_player_ids.contains(&character.player_id.unwrap())
+                    })
+                && self
                     .arena_players
                     .iter()
                     .any(|arena_player| arena_player.player_id == player_id)
-                    && self
-                        .arena_players
-                        .iter()
-                        .any(|arena_player| arena_player.player_id == *target_player_id)
-                {
-                    return Some(AttackTarget::Player(*target_player_id));
-                }
+                && self
+                    .arena_players
+                    .iter()
+                    .any(|arena_player| arena_player.player_id == *target_player_id)
+            {
+                return Some(AttackTarget::Player(*target_player_id));
             }
         }
 
@@ -186,21 +206,29 @@ impl Map {
             let damage_dealt = if protected {
                 0
             } else {
-                let amount = self
-                    .rng
-                    .rand_range(attacker.min_damage as u32..attacker.max_damage as u32)
-                    as i32;
+                let critical = npc.direction == attacker.direction || npc.hp == npc.max_hp;
+                let input = DamageInput {
+                    min_damage: attacker.min_damage,
+                    max_damage: attacker.max_damage,
+                    accuracy: attacker.accuracy,
+                    target_evade: npc_data.evade,
+                    target_armor: npc_data.armor,
+                    target_sitting: false,
+                };
 
-                let attacking_back_or_side =
-                    (i32::from(npc.direction) - i32::from(attacker.direction)).abs() != 2;
-
-                let critical = npc.hp == npc.max_hp || attacking_back_or_side;
+                let element_mult = elements::weapon_mult_vs_npc(
+                    attacker.weapon_element(),
+                    &attacker.element_resistances,
+                    npc_data.element_weakness,
+                    npc_data.element_weakness_damage,
+                );
 
                 npc.damage(
                     &mut self.rng,
                     player_id,
-                    amount,
-                    attacker.accuracy,
+                    &input,
+                    element_mult,
+                    CombatKind::Physical,
                     critical,
                 )
             };
@@ -345,17 +373,26 @@ impl Map {
     }
 
     fn attack_player_pk(&mut self, player_id: i32, target_player_id: i32, direction: Direction) {
-        let (coords, accuracy, min_damage, max_damage) = match self.characters.get(&player_id) {
-            Some(character) => (
-                character.coords,
-                character.accuracy,
-                character.min_damage,
-                character.max_damage,
-            ),
+        let target_resistances = match self.characters.get(&target_player_id) {
+            Some(character) => character.element_resistances,
             None => return,
         };
 
-        let amount = self.rng.rand_range(min_damage as u32..max_damage as u32) as i32;
+        let (coords, accuracy, min_damage, max_damage, element_mult) =
+            match self.characters.get(&player_id) {
+                Some(character) => (
+                    character.coords,
+                    character.accuracy,
+                    character.min_damage,
+                    character.max_damage,
+                    elements::weapon_mult_vs_player(
+                        character.weapon_element(),
+                        &character.element_resistances,
+                        &target_resistances,
+                    ),
+                ),
+                None => return,
+            };
 
         let target_character = match self.characters.get_mut(&target_player_id) {
             Some(character) => character,
@@ -366,12 +403,18 @@ impl Map {
             return;
         }
 
-        let attacking_back_or_side =
-            (i32::from(target_character.direction) - i32::from(direction)).abs() != 2;
+        // A hit in the back does half again.
+        let critical = target_character.direction == direction;
 
-        let critical = target_character.hp == target_character.max_hp || attacking_back_or_side;
-
-        let damage_dealt = target_character.damage(&mut self.rng, amount, accuracy, critical);
+        let damage_dealt = target_character.damage(
+            &mut self.rng,
+            min_damage,
+            max_damage,
+            accuracy,
+            element_mult,
+            critical,
+            CombatKind::Physical,
+        );
 
         let target_character = match self.characters.get(&target_player_id) {
             Some(character) => character,
@@ -389,8 +432,10 @@ impl Map {
 
         self.send_packet_near(&coords, PacketAction::Reply, PacketFamily::Avatar, packet);
 
+        let killed = target_character.hp == 0;
+
         if let Some(player) = target_character.player.as_ref() {
-            if target_character.hp == 0 {
+            if killed {
                 player.die();
             }
 
@@ -405,11 +450,22 @@ impl Map {
 
             player.update_party_hp(target_character.get_hp_percentage());
         }
+
+        // Only the attacker gets the player kill credit (Packets.cpp:9238).
+        if killed && let Some(attacker) = self.characters.get_mut(&player_id) {
+            attacker.killed_player();
+        }
     }
 }
 
 fn can_attack(character: &Character) -> bool {
-    if SETTINGS.load().combat.enforce_weight && character.weight > character.max_weight {
+    let settings = SETTINGS.load();
+
+    if settings.items.soft_weight_cap {
+        if is_over_soft_weight_limit(character.weight, character.max_weight) {
+            return false;
+        }
+    } else if settings.combat.enforce_weight && character.weight > character.max_weight {
         return false;
     }
 
@@ -420,27 +476,42 @@ fn can_attack(character: &Character) -> bool {
         return true;
     }
 
-    if let Some(config) = SETTINGS
+    let item_db = ITEM_DB.load();
+
+    // A configured entry overrides the item file, otherwise every bow (the
+    // ranged subtype) needs arrows in the shield slot, as in the original.
+    let requires_arrows = match SETTINGS
         .load()
         .combat
         .weapon_ranges
         .iter()
         .find(|s| s.weapon == weapon)
     {
-        if !config.arrows {
-            return true;
-        }
+        Some(config) => config.arrows,
+        None => item_db
+            .items
+            .get(weapon as usize - 1)
+            .is_some_and(|data| data.subtype == ItemSubtype::Ranged),
+    };
 
-        let item_db = ITEM_DB.load();
-        let shield_data = match item_db.items.get(shield as usize - 1) {
-            Some(data) => data,
-            None => return false,
-        };
-
-        return shield_data.subtype == ItemSubtype::Arrows;
+    if !requires_arrows {
+        return true;
     }
 
-    true
+    if shield <= 0 {
+        return false;
+    }
+
+    item_db
+        .items
+        .get(shield as usize - 1)
+        .is_some_and(|data| data.subtype == ItemSubtype::Arrows)
+}
+
+// The original allows a couple of weight points over the maximum before an
+// attack is refused (weight_max + 2 < weight_current).
+pub(super) fn is_over_soft_weight_limit(weight: i32, max_weight: i32) -> bool {
+    weight > max_weight + 2
 }
 
 fn get_weapon_range(character: &Character) -> i32 {
@@ -449,6 +520,7 @@ fn get_weapon_range(character: &Character) -> i32 {
         return 1;
     }
 
+    // A configured entry overrides the weapon graphic's reach.
     if let Some(config) = SETTINGS
         .load()
         .combat
@@ -459,5 +531,53 @@ fn get_weapon_range(character: &Character) -> i32 {
         return config.range;
     }
 
-    1
+    let item_db = ITEM_DB.load();
+    match item_db.items.get(weapon as usize - 1) {
+        Some(data) => weapon_range_for_graphic(data.spec1),
+        None => 1,
+    }
+}
+
+// The weapon's doll graphic decides its reach in the original: bows,
+// crossbows, guns and scavenger bows reach 6 tiles, the two instruments do
+// not hit at all, and everything else reaches 1 tile.
+fn weapon_range_for_graphic(graphic_id: i32) -> i32 {
+    match graphic_id {
+        42 | 43 | 58 | 73 => 6,
+        49 | 50 => 0,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_over_soft_weight_limit, weapon_range_for_graphic};
+
+    #[test]
+    fn soft_weight_limit_allows_two_points_over() {
+        assert!(!is_over_soft_weight_limit(102, 100));
+        assert!(is_over_soft_weight_limit(103, 100));
+        assert!(!is_over_soft_weight_limit(100, 100));
+    }
+
+    #[test]
+    fn bows_crossbows_guns_and_scav_bows_reach_six() {
+        for graphic_id in [42, 43, 58, 73] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 6);
+        }
+    }
+
+    #[test]
+    fn instruments_do_not_reach() {
+        for graphic_id in [49, 50] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 0);
+        }
+    }
+
+    #[test]
+    fn other_weapons_reach_one() {
+        for graphic_id in [0, 1, 41, 44, 57, 59, 72, 74] {
+            assert_eq!(weapon_range_for_graphic(graphic_id), 1);
+        }
+    }
 }

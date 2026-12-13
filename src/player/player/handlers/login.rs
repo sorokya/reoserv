@@ -28,7 +28,7 @@ use crate::{
         Action, ClientState,
         player::account::{
             account_banned, account_exists, generate_password_hash, generate_session,
-            get_character_list, validate_password,
+            get_character_list, normalize_account_name, validate_password,
         },
     },
     utils::{is_deep, mask_email, send_email},
@@ -58,20 +58,9 @@ impl Player {
             return;
         }
 
-        let player_count = match self.world.get_player_count().await {
-            Ok(player_count) => player_count,
-            Err(e) => {
-                tracing::warn!("Failed to get player count: {}", e);
-                self.reply_busy().await;
-                return;
-            }
-        };
-        if player_count >= SETTINGS.load().server.max_players {
-            self.reply_busy().await;
-            return;
-        }
+        let username = normalize_account_name(&request.username);
 
-        let exists = match account_exists(&self.db, &request.username).await {
+        let exists = match account_exists(&self.db, &username).await {
             Ok(exists) => exists,
             Err(e) => {
                 self.close(format!("Error checking if account exists: {}", e))
@@ -104,7 +93,7 @@ impl Player {
             return;
         }
 
-        let banned = match account_banned(&self.db, &request.username).await {
+        let banned = match account_banned(&self.db, &username).await {
             Ok(banned) => banned,
             Err(e) => {
                 self.close(format!("Error checking if account is banned: {}", e))
@@ -135,7 +124,7 @@ impl Player {
             .db
             .query_one(&insert_params(
                 include_str!("../../../sql/get_password_hash.sql"),
-                &[("name", &request.username)],
+                &[("name", &username)],
             ))
             .await
         {
@@ -227,19 +216,22 @@ impl Player {
             None
         };
 
-        let characters = match get_character_list(&self.db, account_id).await {
-            Ok(characters) => characters,
-            Err(e) => {
-                self.close(format!("Error getting character list: {}", e))
-                    .await;
-                return;
-            }
-        };
+        let characters =
+            match get_character_list(&self.db, account_id, SETTINGS.load().account.max_characters)
+                .await
+            {
+                Ok(characters) => characters,
+                Err(e) => {
+                    self.close(format!("Error getting character list: {}", e))
+                        .await;
+                    return;
+                }
+            };
 
         self.account_id = account_id;
         self.record_action(Action::AccountLoggedIn);
         self.world.add_logged_in_account(account_id);
-        self.state = ClientState::LoggedIn;
+        self.set_state(ClientState::LoggedIn);
 
         if is_deep(&self.version) {
             let _ = self
@@ -320,7 +312,7 @@ impl Player {
             .db
             .query_one(&insert_params(
                 include_str!("../../../sql/get_account_email.sql"),
-                &[("name", &create.account_name)],
+                &[("name", &normalize_account_name(&create.account_name))],
             ))
             .await
         {

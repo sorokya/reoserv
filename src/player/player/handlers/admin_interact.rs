@@ -1,14 +1,14 @@
 use eolib::{
     data::{EoReader, EoSerialize},
     protocol::net::{
-        PacketAction, PacketFamily,
+        PacketAction,
         client::{AdminInteractReportClientPacket, AdminInteractTellClientPacket},
     },
 };
 
 use crate::{
     DROP_DB, ITEM_DB, NPC_DB, SETTINGS,
-    deep::{AdminInteractAddServerPacket, AdminInteractTakeClientPacket, DialogLine, LookupType},
+    deep::{AdminInteractTakeClientPacket, DialogLine, LookupType},
 };
 
 use super::super::Player;
@@ -69,10 +69,9 @@ impl Player {
     }
 
     fn lookup_item(&mut self, id: i32) {
-        let map = match &self.map {
-            Some(map) => map.clone(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
         let drop_db = DROP_DB.load();
         let npc_db = NPC_DB.load();
@@ -113,35 +112,14 @@ impl Player {
                 },
             );
 
-            let player_id = self.id;
-
-            tokio::spawn(async move {
-                let player = match map.get_character(player_id).await {
-                    Ok(Some(character)) => match &character.player {
-                        Some(player) => player.to_owned(),
-                        None => return,
-                    },
-                    Ok(None) => return,
-                    Err(e) => {
-                        tracing::warn!("Failed to get character: {}", e);
-                        return;
-                    }
-                };
-
-                player.send(
-                    PacketAction::Add,
-                    PacketFamily::AdminInteract,
-                    &AdminInteractAddServerPacket { lines },
-                );
-            });
+            self.world.send_admin_interact_lines(self.id, lines);
         }
     }
 
     fn lookup_npc(&mut self, id: i32) {
-        let map = match &self.map {
-            Some(map) => map.clone(),
-            None => return,
-        };
+        if self.map.is_none() {
+            return;
+        }
 
         let drop_db = DROP_DB.load();
         let item_db = ITEM_DB.load();
@@ -183,27 +161,7 @@ impl Player {
                 },
             );
 
-            let player_id = self.id;
-
-            tokio::spawn(async move {
-                let player = match map.get_character(player_id).await {
-                    Ok(Some(character)) => match &character.player {
-                        Some(player) => player.to_owned(),
-                        None => return,
-                    },
-                    Ok(None) => return,
-                    Err(e) => {
-                        tracing::warn!("Failed to get character: {}", e);
-                        return;
-                    }
-                };
-
-                player.send(
-                    PacketAction::Add,
-                    PacketFamily::AdminInteract,
-                    &AdminInteractAddServerPacket { lines },
-                );
-            });
+            self.world.send_admin_interact_lines(self.id, lines);
         }
     }
 

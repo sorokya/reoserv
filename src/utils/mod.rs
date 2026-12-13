@@ -30,7 +30,7 @@ pub use load_class_file::load_class_file;
 mod load_drop_file;
 pub use load_drop_file::load_drop_file;
 mod load_inn_file;
-pub use load_inn_file::{InnDb, load_inn_file};
+pub use load_inn_file::{InnFileExt, load_inn_file};
 mod load_item_file;
 pub use load_item_file::load_item_file;
 mod load_npc_file;

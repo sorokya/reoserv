@@ -666,9 +666,9 @@ dependencies = [
 
 [[package]]
 name = "eolib"
-version = "3.2.0"
+version = "3.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50a7eb18f3e9b289b5d2aad38b6d494b90ae081b05d2a0e78c791eddbc896c84"
+checksum = "ff14b063bdd7ebd1508d5360b9945e7f26154401b0b50da65818c3fe5c67451f"
 dependencies = [
  "bytes",
  "convert_case 0.11.0",

@@ -7,12 +7,8 @@ pub fn uses_alternate_spawn(level: i32, alternate_spawn_level: i32) -> bool {
     alternate_spawn_level > 0 && alternate_spawn_level <= level
 }
 
-pub fn inn_spawn_location(
-    level: i32,
-    inn: &InnRecord,
-    alternate_spawn_level: i32,
-) -> (i32, Coords) {
-    if uses_alternate_spawn(level, alternate_spawn_level) {
+pub fn inn_spawn_location(level: i32, inn: &InnRecord) -> (i32, Coords) {
+    if uses_alternate_spawn(level, inn.alternate_spawn_level) {
         (
             inn.alternate_spawn_map,
             Coords {
@@ -63,12 +59,12 @@ mod tests {
 
     #[test]
     fn spawn_uses_the_alternate_point_from_the_threshold() {
-        let inn = inn();
+        let inn = InnRecord {
+            alternate_spawn_level: 4,
+            ..inn()
+        };
 
-        assert_eq!(inn_spawn_location(3, &inn, 4), (1, Coords { x: 6, y: 6 }));
-        assert_eq!(
-            inn_spawn_location(4, &inn, 4),
-            (192, Coords { x: 24, y: 24 })
-        );
+        assert_eq!(inn_spawn_location(3, &inn), (1, Coords { x: 6, y: 6 }));
+        assert_eq!(inn_spawn_location(4, &inn), (192, Coords { x: 24, y: 24 }));
     }
 }

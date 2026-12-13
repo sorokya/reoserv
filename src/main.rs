@@ -13,7 +13,7 @@ use arc_swap::ArcSwap;
 use chrono::Utc;
 use eolib::protocol::r#pub::{
     Ecf, Eif, Enf, Esf,
-    server::{DropFile, ShopFile, SkillMasterFile, TalkFile},
+    server::{DropFile, InnFile, ShopFile, SkillMasterFile, TalkFile},
 };
 use eoplus::Quest;
 use once_cell::sync::Lazy;
@@ -64,8 +64,8 @@ use crate::{
     lang::Lang,
     player::PlayerHandle,
     utils::{
-        InnDb, load_class_file, load_drop_file, load_inn_file, load_item_file, load_npc_file,
-        load_quests, load_shop_file, load_skill_master_file, load_spell_file, load_talk_file,
+        load_class_file, load_drop_file, load_inn_file, load_item_file, load_npc_file, load_quests,
+        load_shop_file, load_skill_master_file, load_spell_file, load_talk_file,
     },
 };
 
@@ -107,7 +107,7 @@ static CLASS_DB: Lazy<ArcSwap<Ecf>> =
 static DROP_DB: Lazy<ArcSwap<DropFile>> =
     Lazy::new(|| ArcSwap::from_pointee(load_drop_file().expect("Failed to load Drop file!")));
 
-static INN_DB: Lazy<ArcSwap<InnDb>> =
+static INN_DB: Lazy<ArcSwap<InnFile>> =
     Lazy::new(|| ArcSwap::from_pointee(load_inn_file().expect("Failed to load Inn file!")));
 
 static ITEM_DB: Lazy<ArcSwap<Eif>> =
